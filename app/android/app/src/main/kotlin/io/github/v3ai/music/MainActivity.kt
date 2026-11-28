@@ -125,12 +125,14 @@ class MainActivity : AudioServiceActivity() {
                             val uri = FileProvider.getUriForFile(this, "$packageName.updates", File(path))
                             send.type = call.argument<String>("mime") ?: "application/octet-stream"
                             send.putExtra(Intent.EXTRA_STREAM, uri)
+                            // the read grant reaches the share sheet and the chosen app only via ClipData
+                            send.clipData = android.content.ClipData.newRawUri(null, uri)
                             send.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                         } else {
                             send.type = "text/plain"
                         }
                         call.argument<String>("text")?.let { send.putExtra(Intent.EXTRA_TEXT, it) }
-                        startActivity(Intent.createChooser(send, null).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                        startActivity(Intent.createChooser(send, null).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION))
                         result.success(null)
                     }
                     // Let the user pick where to save a file (e.g. Downloads, Drive), then copy it there.

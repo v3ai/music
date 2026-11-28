@@ -11,7 +11,11 @@ It looks and works like a normal streaming app: home feed, search, albums, artis
 - **Downloads** are stored inside the app, so they play with no connection.
 - **Your library** (likes, playlists, saved albums and artists) lives on your device.
 - **Autoplay** keeps playing similar songs when your queue ends.
-- **Guitar tabs and chords** from [Ultimate Guitar](https://www.ultimate-guitar.com): the best-rated tab or chord sheet for the song, with chord diagrams, capo and tuning, scrolling along as it plays. The menu lists every version (tabs, chords, bass, ukulele), plus [Songsterr](https://www.songsterr.com) tabs that follow the song bar by bar (tap a bar to jump there, nudge the timing with − / +).
+- **Share playlists** as a link (the songs are packed into it, nothing is uploaded) or a `.json` file, and **import** them, or any YouTube / YouTube Music playlist link.
+- **Back up and restore** your library to a file (Settings → Your library).
+- **Sleep timer**, **reshuffle** what's up next, and **artists you don't want to hear** kept out of autoplay and radio.
+- **Pick several songs** (long-press, or Ctrl/Shift-click) to queue, like, download or add them to a playlist at once.
+- **Guitar tabs and chords** from [Ultimate Guitar](https://www.ultimate-guitar.com): the best-rated tab or chord sheet for the song, with chord diagrams, capo and tuning, scrolling along as it plays, and moved to any key (chord names, diagrams and tab frets). The menu lists every version (tabs, chords, bass, ukulele), plus [Songsterr](https://www.songsterr.com) tabs that follow the song bar by bar (tap a bar to jump there, nudge the timing with − / +).
 
 ## How it works
 
@@ -96,7 +100,9 @@ Each release is also the apt repository (`deb https://github.com/v3ai/music/rele
 | `S` / `R` | shuffle / repeat |
 | `Q` | queue |
 | `T` | tabs & chords |
-| `Esc` | close now playing |
+| `Esc` | stop picking songs / close now playing |
+| `Ctrl` / `Cmd` + click, `Shift` + click | pick several songs |
+| `Ctrl`+`Q` (Linux), `Cmd`+`Q` (Mac) | quit |
 
 Right-click any song for its menu.
 
