@@ -36,10 +36,20 @@ class _Hero extends StatelessWidget {
       height: h,
       child: Stack(fit: StackFit.expand, children: [
         if (url != null) Image(image: NetArt(url), fit: BoxFit.cover, alignment: const Alignment(0, -.4), errorBuilder: (_, _, _) => const ColoredBox(color: C.raised)) else const ColoredBox(color: C.raised),
-        const DecoratedBox(
-          decoration: BoxDecoration(
-            gradient: LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [Color(0x33000000), Color(0x00000000), Color(0xCC000000), C.bg], stops: [0, .35, .85, 1]),
-          ),
+        // two short gradients rather than one tall one (see CollectionHeader)
+        const Positioned(
+          left: 0,
+          right: 0,
+          top: 0,
+          height: 90,
+          child: DecoratedBox(decoration: BoxDecoration(gradient: LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [Color(0x33000000), Color(0x00000000)]))),
+        ),
+        Positioned(
+          left: 0,
+          right: 0,
+          bottom: 0,
+          height: h * .6,
+          child: DecoratedBox(decoration: BoxDecoration(gradient: LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [const Color(0x00000000), const Color(0xCC000000), wide ? C.surface : C.bg], stops: const [0, .75, 1]))),
         ),
         Positioned(
           left: wide ? 24 : 16,

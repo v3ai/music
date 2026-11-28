@@ -40,13 +40,22 @@ class CollectionHeader extends StatelessWidget {
             if (description != null && description!.isNotEmpty) ...[const SizedBox(height: 6), Text(description!, maxLines: 3, overflow: TextOverflow.ellipsis, style: subtle)],
             if (meta != null) ...[const SizedBox(height: 8), meta!],
           ]);
-    return Container(
-      decoration: const BoxDecoration(
-        gradient: LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [Color(0xFF3A3A3A), Color(0xFF121212), C.bg], stops: [0, .75, 1]),
+    // A short gradient box at the top, over the page's own colour: some renderers
+    // (Impeller on OpenGL ES) cut a tall gradient off partway down.
+    final page = wide ? C.surface : C.bg;
+    return Stack(children: [
+      Positioned.fill(child: ColoredBox(color: page)),
+      Positioned(
+        left: 0,
+        right: 0,
+        top: 0,
+        height: 180 + top,
+        child: DecoratedBox(
+          decoration: BoxDecoration(gradient: LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [const Color(0xFF3A3A3A), page])),
+        ),
       ),
-      padding: EdgeInsets.fromLTRB(wide ? 24 : 16, top + (wide ? 56 : 52), wide ? 24 : 16, 16),
-      child: content,
-    );
+      Padding(padding: EdgeInsets.fromLTRB(wide ? 24 : 16, top + (wide ? 56 : 52), wide ? 24 : 16, 16), child: content),
+    ]);
   }
 }
 

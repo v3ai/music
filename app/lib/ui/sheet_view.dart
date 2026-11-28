@@ -77,7 +77,11 @@ class _SheetViewState extends State<SheetView> with SingleTickerProviderStateMix
   double get _defaultBpm {
     final song = _songBpm;
     if (song != null) {
-      for (final m in const [1.0, 2.0, .5]) {
+      // a sheet's bar count is rough (repeats often aren't written out), so the song's
+      // own tempo wins unless it's well off; then half or double time, if that fits
+      final r = song / _fitBpm;
+      if (r > .6 && r < 1.67) return song;
+      for (final m in const [2.0, .5]) {
         final r = song * m / _fitBpm;
         if (r > .7 && r < 1.4) return song * m;
       }

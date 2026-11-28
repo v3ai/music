@@ -40,13 +40,18 @@ class AlbumPage extends StatelessWidget {
                 art: (s) => Art(a.art, size: s, radius: 4, px: 800, shadow: true),
                 kind: a.type,
                 title: a.title,
-                meta: Wrap(crossAxisAlignment: WrapCrossAlignment.center, children: [
-                  ArtistLinks(a.artists, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 14, color: C.text)),
-                  Text(
-                    [if (a.year != null) a.year!, '${a.tracks.length} song${a.tracks.length == 1 ? '' : 's'}', if (a.duration > 0) fmtLong(a.duration)].map((s) => ' • $s').join(),
+                // one paragraph, so a wrapped line never starts with a bullet
+                meta: ArtistLinks(
+                  a.artists,
+                  maxLines: 3,
+                  style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 14, color: C.text),
+                  after: TextSpan(
+                    text: [if (a.year != null) a.year!, songs(a.tracks.length), if (a.duration > 0) fmtLong(a.duration)]
+                        .map((s) => '\u00A0• ${s.replaceAll(' ', '\u00A0')}')
+                        .join(),
                     style: subtle.copyWith(fontSize: 14),
                   ),
-                ]),
+                ),
               ),
             ),
             SliverToBoxAdapter(

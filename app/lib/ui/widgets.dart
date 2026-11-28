@@ -295,10 +295,13 @@ class Explicit extends StatelessWidget {
 
 /// "Artist A, Artist B" where each name opens the artist.
 class ArtistLinks extends StatelessWidget {
-  const ArtistLinks(this.artists, {super.key, this.style = subtle, this.maxLines = 1});
+  const ArtistLinks(this.artists, {super.key, this.style = subtle, this.maxLines = 1, this.after});
   final List<ArtistRef> artists;
   final TextStyle style;
   final int maxLines;
+
+  /// Text that follows the names in the same paragraph (so it wraps with them).
+  final InlineSpan? after;
   @override
   Widget build(BuildContext context) {
     final spans = <InlineSpan>[];
@@ -311,6 +314,7 @@ class ArtistLinks extends StatelessWidget {
         mouseCursor: a.id == null ? null : SystemMouseCursors.click,
       ));
     }
+    if (after != null) spans.add(after!);
     return Text.rich(TextSpan(children: spans), style: style, maxLines: maxLines, overflow: TextOverflow.ellipsis);
   }
 }
