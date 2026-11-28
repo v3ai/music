@@ -1,14 +1,9 @@
-# Builds the macOS app from this branch, opens it, optionally opens a v3ai-music:// link
-# (e.g. one that starts a song), then quits it like a user would. Fails if it doesn't
-# exit, and keeps stack traces (sample) and screenshots of the hang as artifacts.
+# Builds the macOS app from this branch and quits it the ways a user would, idle and
+# while a song plays. Fails if it doesn't exit, and keeps stack traces (sample),
+# app output and screenshots of any hang as artifacts.
 name: macOS quit test
 on:
   workflow_dispatch:
-    inputs:
-      link:
-        description: v3ai-music:// link to open before quitting (blank = just launch)
-        required: false
-        default: ''
 jobs:
   quit:
     runs-on: macos-latest
@@ -19,30 +14,50 @@ jobs:
       - uses: subosito/flutter-action@v2
         with: { channel: stable, cache: true }
       - run: flutter build macos --release
-      - name: Open, use, quit
-        env: { LINK: "${{ inputs.link }}" }
+      - name: Quit in different states
         run: |
           mkdir -p out
-          APP=build/macos/Build/Products/Release/music.app
-          open "$APP"
-          sleep 20
-          pid=$(pgrep -x music) || { echo "music didn't start"; exit 1; }
-          echo "running as $pid"
-          if [ -n "$LINK" ]; then open "$LINK"; sleep 25; fi
-          screencapture -x out/before-quit.png || true
-          # quit the way Cmd+Q / the menu does
-          start=$(date +%s)
-          osascript -e 'tell application "music" to quit' &
-          for i in $(seq 1 40); do kill -0 $pid 2>/dev/null || break; sleep 0.5; done
-          if kill -0 $pid 2>/dev/null; then
-            echo "STILL RUNNING 20s after quit: sampling"
-            screencapture -x out/hung.png || true
-            sample $pid 5 -file out/sample.txt || true
-            grep -E "Thread_|^ +[0-9]+ " out/sample.txt | head -150
-            kill -9 $pid
-            exit 1
-          fi
-          echo "quit took $(( $(date +%s) - start ))s"
+          APP=$PWD/build/macos/Build/Products/Release/music.app
+          fails=0
+          # $1 name, $2 song to play ('' = none), $3 how to quit, $4 extra step before quitting
+          scenario() {
+            echo "::group::$1"
+            open -n --env MUSIC_TEST_PLAY="$2" --stdout "$PWD/out/$1.log" --stderr "$PWD/out/$1.log" "$APP"
+            sleep 25
+            pid=$(pgrep -x music) || { echo "$1: music didn't start"; fails=$((fails+1)); echo "::endgroup::"; return; }
+            [ -n "$4" ] && { eval "$4"; sleep 3; }
+            screencapture -x "out/$1-before.png" || true
+            start=$(date +%s)
+            case "$3" in
+              quit) osascript -e 'tell application id "io.github.v3ai.music" to quit' & ;;
+              cmdq) osascript -e 'tell application id "io.github.v3ai.music" to activate' -e 'delay 1' -e 'tell application "System Events" to keystroke "q" using command down' & ;;
+              close) osascript -e 'tell application id "io.github.v3ai.music" to activate' -e 'delay 1' -e 'tell application "System Events" to keystroke "w" using command down' & ;;
+              term) kill -TERM $pid ;;
+            esac
+            for i in $(seq 1 40); do kill -0 $pid 2>/dev/null || break; sleep 0.5; done
+            if kill -0 $pid 2>/dev/null; then
+              echo "::error::$1: STILL RUNNING 20s after $3"
+              screencapture -x "out/$1-hung.png" || true
+              sample $pid 5 -file "out/$1-sample.txt" >/dev/null 2>&1 || true
+              grep -E "Thread_|^ +[0-9]+ " "out/$1-sample.txt" | head -120
+              kill -9 $pid
+              fails=$((fails+1))
+            else
+              echo "$1: quit after $(( $(date +%s) - start ))s"
+            fi
+            tail -20 "out/$1.log" || true
+            echo "::endgroup::"
+            sleep 2
+          }
+          SONG=dQw4w9WgXcQ
+          scenario idle-quit "" quit ""
+          scenario playing-quit $SONG quit ""
+          scenario playing-cmdq $SONG cmdq ""
+          scenario playing-close $SONG close ""
+          scenario paused-quit $SONG quit "osascript -e 'tell application \"System Events\" to key code 49' || true"
+          scenario playing-term $SONG term ""
+          echo "$fails failed"
+          [ $fails = 0 ]
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: macos-quit, path: app/out }
