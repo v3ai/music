@@ -1,6 +1,7 @@
 name: Release
 
 # Push a tag like v1.0.0 to build every platform and publish a GitHub release.
+# Run it by hand to just build everything.
 on:
   push:
     tags: ['v*']
@@ -107,6 +108,8 @@ jobs:
         with: { name: macos, path: music-macos.dmg }
 
   release:
+    # a manual run only builds (to check every platform compiles); tags publish
+    if: github.ref_type == 'tag'
     needs: [android, linux, windows, macos]
     runs-on: ubuntu-latest
     steps:

@@ -82,11 +82,11 @@ class Controls extends StatelessWidget {
           return Row(mainAxisAlignment: MainAxisAlignment.center, children: [
             IconBtn(Icons.shuffle_rounded, size: big ? 26 : 20, active: p.shuffle, dot: p.shuffle, tooltip: p.shuffle ? 'Disable shuffle' : 'Enable shuffle', onTap: p.toggleShuffle),
             SizedBox(width: big ? 18 : 8),
-            IconBtn(Icons.skip_previous_rounded, size: big ? 42 : 28, color: C.text, tooltip: 'Previous', onTap: has ? p.prev : null),
+            IconBtn(Icons.skip_previous_rounded, size: big ? 42 : 28, color: has ? C.text : null, tooltip: 'Previous', onTap: has ? p.prev : null),
             SizedBox(width: big ? 18 : 8),
-            _ToggleButton(size: big ? 68 : 36),
+            Opacity(opacity: has ? 1 : .35, child: _ToggleButton(size: big ? 68 : 36)), // dim until there's something to play
             SizedBox(width: big ? 18 : 8),
-            IconBtn(Icons.skip_next_rounded, size: big ? 42 : 28, color: C.text, tooltip: 'Next', onTap: has ? p.next : null),
+            IconBtn(Icons.skip_next_rounded, size: big ? 42 : 28, color: has ? C.text : null, tooltip: 'Next', onTap: has ? p.next : null),
             SizedBox(width: big ? 18 : 8),
             IconBtn(p.repeat == Repeat.one ? Icons.repeat_one_rounded : Icons.repeat_rounded,
                 size: big ? 26 : 20,
