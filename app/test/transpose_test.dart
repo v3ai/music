@@ -27,6 +27,10 @@ void main() {
     expect(transposeSheet('[ch]C[/ch] [ch]G[/ch]', 1), '[ch]C#[/ch] [ch]Ab[/ch]');
   });
 
+  test('tabs with Windows line endings', () {
+    expect(transposeSheet('[tab]e|-3-5-|\r\nB|-0---|[/tab]\r\n', 2), '[tab]e|-5-7-|\nB|-2---|[/tab]\n');
+  });
+
   test('tabs', () {
     const tab = '[tab]e|---0---3---|\nB|--1--10h12-|[/tab]';
     final t = transposeSheet(tab, 2);

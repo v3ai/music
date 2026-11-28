@@ -140,7 +140,12 @@ Future<void> _restore(BuildContext context) async {
     Nav.toast('Couldn’t read that file');
     return;
   }
-  if (text == null) return;
+  if (text == null || !context.mounted) return;
+  await restoreBackup(context, text);
+}
+
+/// Restore a backup's contents, and say what came back.
+Future<void> restoreBackup(BuildContext context, String text) async {
   final ({int playlists, int liked, int saved, List<Track> downloaded}) r;
   try {
     r = App.lib.restore(text);

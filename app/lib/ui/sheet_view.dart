@@ -384,9 +384,15 @@ class _SheetViewState extends State<SheetView> with SingleTickerProviderStateMix
           for (var i = 0; i < lines.length; i++)
             if (weights[i] > 0) i,
         ];
-        final beats = <double>[0];
+        var beats = <double>[0];
         for (final i in paced) {
           beats.add(beats.last + weights[i]);
+        }
+        if (semis != 0 && beats.last > 0) {
+          // time it as written: a new key can wrap tab lines differently, which
+          // mustn't change how long the sheet takes (or which tempo it settles on)
+          final asWritten = sheetBeats(layoutSheet(sheet.content, math.max(20, cols))).fold<double>(0, (a, b) => a + b);
+          if (asWritten > 0) beats = [for (final b in beats) b * asWritten / beats.last];
         }
         final first = _layoutKey == null;
         _rebase(() {

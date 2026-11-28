@@ -8,6 +8,7 @@ import '../core/app.dart';
 import '../core/share.dart';
 import '../models.dart';
 import 'nav.dart';
+import 'pages/settings.dart' show restoreBackup;
 import 'theme.dart';
 import 'widgets.dart';
 
@@ -182,6 +183,14 @@ class _ChooseFile {
 
 /// Read [text] (link or file contents) and offer to add the playlist.
 Future<void> openShared(BuildContext context, String text) async {
+  if (text.trimLeft().startsWith('{') && text.contains('"music-backup"')) {
+    // a backup file opened with music
+    if (await confirm(context, title: 'Restore this backup?', text: 'Its playlists, liked songs and library are added to what you have here. Nothing is deleted.', ok: 'Restore') &&
+        context.mounted) {
+      await restoreBackup(context, text);
+    }
+    return;
+  }
   SharedPlaylist p;
   final loading = text.trim().startsWith('{') ? null : _showLoading(context);
   try {
@@ -244,10 +253,10 @@ Future<void> previewShared(BuildContext context, SharedPlaylist p) async {
           ),
         ]),
       ),
+      // (closing the dialog cancels; two buttons fit on a phone)
       actions: [
-        TextButton(onPressed: () => Navigator.pop(c), child: const Text('Cancel', style: TextStyle(color: C.sub))),
         TextButton(onPressed: () => Navigator.pop(c, 'play'), child: const Text('Play', style: TextStyle(color: C.text, fontWeight: FontWeight.w600))),
-        FilledButton(style: _primary, onPressed: () => Navigator.pop(c, 'add'), child: const Text('Add to Your Library', style: TextStyle(fontWeight: FontWeight.w700))),
+        FilledButton(style: _primary, onPressed: () => Navigator.pop(c, 'add'), child: const Text('Add to library', style: TextStyle(fontWeight: FontWeight.w700))),
       ],
     ),
   );

@@ -146,7 +146,9 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
       onPopInvokedWithResult: (didPop, _) {
         if (didPop) return;
         final nav = Nav.key.currentState;
-        if (nav != null && nav.canPop()) {
+        if (selection.active) {
+          selection.clear(); // back first cancels picking songs
+        } else if (nav != null && nav.canPop()) {
           nav.pop();
         } else if (Nav.tab.value != 'home') {
           Nav.switchTab('home');

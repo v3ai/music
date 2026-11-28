@@ -52,6 +52,7 @@ final _tabLine = RegExp(r'^(\s*[A-Ga-g][#b]?\s*\|)(.*)$');
 /// column) and fret numbers on tab lines.
 String transposeSheet(String content, int semis) {
   if (semis % 12 == 0) return content;
+  content = content.replaceAll('\r\n', '\n').replaceAll('\r', '\n'); // many sheets have Windows line endings
   final spelling = spellingOf(_chTag.allMatches(content).map((m) => m.group(1)!));
   final out = StringBuffer();
   final lines = content.split('\n');

@@ -111,7 +111,9 @@ class CollectionActions extends StatelessWidget {
                 onMore!(box?.localToGlobal(box.size.bottomLeft(Offset.zero)));
               })),
           const Spacer(),
-          IconBtn(Icons.shuffle_rounded, size: 26, active: p.shuffle, dot: p.shuffle, tooltip: 'Shuffle', onTap: tracks.isEmpty
+          // nothing to play: keep the row's height, without buttons that do nothing
+          if (tracks.isEmpty) const SizedBox(height: 56),
+          if (tracks.isNotEmpty) IconBtn(Icons.shuffle_rounded, size: 26, active: p.shuffle, dot: p.shuffle, tooltip: 'Shuffle', onTap: tracks.isEmpty
               ? null
               : () {
                   if (mine) {
@@ -120,8 +122,9 @@ class CollectionActions extends StatelessWidget {
                     p.playList(tracks, shuffled: true, context: context_, route: route);
                   }
                 }),
-          const SizedBox(width: 8),
-          PlayCircle(
+          if (tracks.isNotEmpty) const SizedBox(width: 8),
+          if (tracks.isNotEmpty)
+            PlayCircle(
             playing: mine && p.playing,
             onTap: () {
               if (tracks.isEmpty) return;
