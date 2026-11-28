@@ -399,7 +399,10 @@ class _TrackTileState extends State<TrackTile> {
                   SizedBox(
                     width: 32,
                     child: Center(
-                      child: isCurrent && p.playing
+                      child: picking
+                          // while picking, the number's place shows whether it's picked
+                          ? Icon(picked ? Icons.check_circle_rounded : Icons.radio_button_unchecked_rounded, color: picked ? Colors.white : C.sub, size: 20)
+                          : isCurrent && p.playing
                           ? const Icon(Icons.graphic_eq_rounded, size: 18)
                           : (_hover && wide
                               ? const Icon(Icons.play_arrow_rounded, size: 20)
