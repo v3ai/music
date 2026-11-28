@@ -1,0 +1,48 @@
+# Builds the macOS app from this branch, opens it, optionally opens a v3ai-music:// link
+# (e.g. one that starts a song), then quits it like a user would. Fails if it doesn't
+# exit, and keeps stack traces (sample) and screenshots of the hang as artifacts.
+name: macOS quit test
+on:
+  workflow_dispatch:
+    inputs:
+      link:
+        description: v3ai-music:// link to open before quitting (blank = just launch)
+        required: false
+        default: ''
+jobs:
+  quit:
+    runs-on: macos-latest
+    timeout-minutes: 40
+    defaults: { run: { working-directory: app } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with: { channel: stable, cache: true }
+      - run: flutter build macos --release
+      - name: Open, use, quit
+        env: { LINK: "${{ inputs.link }}" }
+        run: |
+          mkdir -p out
+          APP=build/macos/Build/Products/Release/music.app
+          open "$APP"
+          sleep 20
+          pid=$(pgrep -x music) || { echo "music didn't start"; exit 1; }
+          echo "running as $pid"
+          if [ -n "$LINK" ]; then open "$LINK"; sleep 25; fi
+          screencapture -x out/before-quit.png || true
+          # quit the way Cmd+Q / the menu does
+          start=$(date +%s)
+          osascript -e 'tell application "music" to quit' &
+          for i in $(seq 1 40); do kill -0 $pid 2>/dev/null || break; sleep 0.5; done
+          if kill -0 $pid 2>/dev/null; then
+            echo "STILL RUNNING 20s after quit: sampling"
+            screencapture -x out/hung.png || true
+            sample $pid 5 -file out/sample.txt || true
+            grep -E "Thread_|^ +[0-9]+ " out/sample.txt | head -150
+            kill -9 $pid
+            exit 1
+          fi
+          echo "quit took $(( $(date +%s) - start ))s"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: macos-quit, path: app/out }
