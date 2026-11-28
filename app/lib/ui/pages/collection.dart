@@ -189,6 +189,7 @@ class _Local extends StatelessWidget {
                 showAlbum: true,
                 playlistId: p.id,
                 siblings: tracks,
+                listKey: route,
                 onPlay: () => App.player.playList(tracks, start: i, shuffled: false, context: p.name, route: route),
               ),
             ),
@@ -282,6 +283,7 @@ class _Downloads extends StatelessWidget {
               track: t,
               showAlbum: true,
               siblings: tracks,
+              listKey: 'downloads',
               onPlay: () {
                 if (!lib.isDownloaded(t.id)) return;
                 App.player.playList(done, start: done.indexOf(t), shuffled: false, context: 'Downloads', route: 'downloads');

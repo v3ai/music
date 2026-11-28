@@ -29,18 +29,23 @@ int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
   // Only one copy at a time: a second launch brings the first window forward.
   HANDLE single = ::CreateMutexW(nullptr, TRUE, L"io.github.v3ai.music.single");
   if (single != nullptr && ::GetLastError() == ERROR_ALREADY_EXISTS) {
-    HWND existing = ::FindWindowW(L"FLUTTER_RUNNER_WIN32_WINDOW", L"music");
-    if (existing != nullptr) {
+    // the first copy may still be starting (its window not made yet): keep looking
+    std::vector<std::string> args = GetCommandLineArguments();
+    HWND existing = nullptr;
+    bool sent = args.empty();
+    for (int tries = 0; tries < 50 && !(existing != nullptr && sent); tries++) {
+      if (tries > 0) ::Sleep(100);
+      existing = ::FindWindowW(L"FLUTTER_RUNNER_WIN32_WINDOW", L"music");
+      if (existing == nullptr || sent) continue;
       // opened from a link: hand it to the running copy
-      std::vector<std::string> args = GetCommandLineArguments();
-      if (!args.empty()) {
-        COPYDATASTRUCT cds = {};
-        cds.dwData = kLinkMessage;
-        cds.cbData = static_cast<DWORD>(args[0].size());
-        cds.lpData = const_cast<char*>(args[0].data());
-        DWORD_PTR ignored = 0;
-        ::SendMessageTimeoutW(existing, WM_COPYDATA, 0, reinterpret_cast<LPARAM>(&cds), SMTO_ABORTIFHUNG, 3000, &ignored);
-      }
+      COPYDATASTRUCT cds = {};
+      cds.dwData = kLinkMessage;
+      cds.cbData = static_cast<DWORD>(args[0].size());
+      cds.lpData = const_cast<char*>(args[0].data());
+      DWORD_PTR handled = 0;
+      sent = ::SendMessageTimeoutW(existing, WM_COPYDATA, 0, reinterpret_cast<LPARAM>(&cds), SMTO_ABORTIFHUNG, 3000, &handled) != 0 && handled == TRUE;
+    }
+    if (existing != nullptr) {
       if (::IsIconic(existing)) ::ShowWindow(existing, SW_RESTORE);
       ::SetForegroundWindow(existing);
     }

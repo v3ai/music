@@ -37,10 +37,13 @@ class Incoming {
   static void _add(String s) {
     s = s.trim();
     if (s.isEmpty) return;
-    // the same link can arrive twice (command line and the platform's own event)
+    // the same link can arrive twice at launch (command line and the platform's own
+    // event, which may tidy the address): compare what it carries, briefly, so opening
+    // it again on purpose still works
     final now = DateTime.now();
-    if (s == _last && now.difference(_lastAt).inSeconds < 10) return;
-    _last = s;
+    final key = _key(s);
+    if (key == _last && now.difference(_lastAt).inSeconds < 3) return;
+    _last = key;
     _lastAt = now;
     if (_handler != null) {
       _handler!(s);
@@ -48,6 +51,8 @@ class Incoming {
       _queue.add(s);
     }
   }
+
+  static String _key(String s) => RegExp(r'[#?&]d?=?([A-Za-z0-9_%-]{20,})').firstMatch(s)?.group(1) ?? s;
 
   /// The UI's handler; gets anything that arrived before it was ready, too.
   static void listen(void Function(String) handler) {

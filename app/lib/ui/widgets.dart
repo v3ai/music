@@ -333,12 +333,16 @@ class TrackTile extends StatefulWidget {
     this.showArtist = true,
     this.playlistId,
     this.siblings,
+    this.listKey,
   });
   final Track track;
   final VoidCallback onPlay;
 
   /// The list this song is in, so it can be picked along with others.
   final List<Track>? siblings;
+
+  /// What identifies [siblings] across rebuilds (its route), so picks survive them.
+  final Object? listKey;
   final int? number;
   final bool showArt;
   final bool showAlbum;
@@ -362,11 +366,16 @@ class _TrackTileState extends State<TrackTile> {
       final isCurrent = p.current?.id == t.id;
       final picking = list != null && selection.active;
       final picked = picking && selection.has(t.id);
-      void pick() => selection.toggle(t, list!, playlistId: widget.playlistId);
+      final key = widget.listKey;
+      // the list was rebuilt while picking: hand the selection the new copy
+      if (picking && key != null && !selection.isScope(list)) {
+        WidgetsBinding.instance.addPostFrameCallback((_) => selection.refresh(key, list));
+      }
+      void pick() => selection.toggle(t, list!, playlistId: widget.playlistId, key: key);
       void tap() {
         final hk = HardwareKeyboard.instance;
         if (list != null && hk.isShiftPressed && (picking || wide)) {
-          selection.range(t, list, playlistId: widget.playlistId);
+          selection.range(t, list, playlistId: widget.playlistId, key: key);
         } else if (list != null && (picking || hk.isControlPressed || hk.isMetaPressed)) {
           pick();
         } else {
@@ -384,7 +393,7 @@ class _TrackTileState extends State<TrackTile> {
         onEnter: (_) => setState(() => _hover = true),
         onExit: (_) => setState(() => _hover = false),
         child: GestureDetector(
-          onSecondaryTapDown: (d) => showTrackMenu(context, t, position: d.globalPosition, playlistId: widget.playlistId, siblings: list),
+          onSecondaryTapDown: (d) => showTrackMenu(context, t, position: d.globalPosition, playlistId: widget.playlistId, siblings: list, listKey: key),
           child: InkWell(
             onTap: tap,
             onLongPress: list == null ? () => showTrackMenu(context, t, playlistId: widget.playlistId) : pick,
@@ -410,7 +419,7 @@ class _TrackTileState extends State<TrackTile> {
                     ),
                   ),
                 if (widget.number != null) const SizedBox(width: 8),
-                if (picking && (widget.number == null || !widget.showArt))
+                if (picking && widget.number == null)
                   Padding(
                     padding: const EdgeInsets.only(right: 12),
                     child: Icon(picked ? Icons.check_circle_rounded : Icons.radio_button_unchecked_rounded, color: picked ? Colors.white : C.sub, size: 24),
@@ -454,7 +463,7 @@ class _TrackTileState extends State<TrackTile> {
                     onTap: () {
                       final box = bc.findRenderObject() as RenderBox?;
                       final pos = box?.localToGlobal(box.size.bottomRight(Offset.zero));
-                      showTrackMenu(context, t, position: wide ? pos : null, playlistId: widget.playlistId, siblings: list);
+                      showTrackMenu(context, t, position: wide ? pos : null, playlistId: widget.playlistId, siblings: list, listKey: key);
                     },
                   ),
                 ),
@@ -815,7 +824,7 @@ Widget sheetHeader(Widget art, String title, String subtitle) => Padding(
       ]),
     );
 
-Future<void> showTrackMenu(BuildContext context, Track t, {Offset? position, String? playlistId, List<Track>? siblings, bool sleep = false}) {
+Future<void> showTrackMenu(BuildContext context, Track t, {Offset? position, String? playlistId, List<Track>? siblings, Object? listKey, bool sleep = false}) {
   final lib = App.lib;
   final p = App.player;
   final shown = App.art.upgrade(t);
@@ -855,13 +864,16 @@ Future<void> showTrackMenu(BuildContext context, Track t, {Offset? position, Str
           Nav.toast('Download removed');
         }),
       MenuAction(Icons.sensors_rounded, 'Go to song radio', () => p.startRadio(shown)),
-      if (siblings != null && !selection.has(t.id)) MenuAction(Icons.check_circle_outline_rounded, 'Select', () => selection.toggle(t, siblings, playlistId: playlistId)),
+      if (siblings != null && !selection.has(t.id)) MenuAction(Icons.check_circle_outline_rounded, 'Select', () => selection.toggle(t, siblings, playlistId: playlistId, key: listKey)),
       for (final a in t.artists.where((a) => a.id != null).take(3)) MenuAction(Icons.person_outline_rounded, t.artists.length > 1 ? 'Go to ${a.name}' : 'Go to artist', () => Nav.artist(a.id!)),
       if (shown.album?.id != null) MenuAction(Icons.album_outlined, 'Go to album', () => Nav.album(shown.album!.id!)),
-      if (sleep) MenuAction(Icons.bedtime_outlined, p.sleeping ? 'Sleep timer (on)' : 'Sleep timer', () => showSleepTimer(context)),
-      for (final a in t.artists.where((a) => a.name.isNotEmpty).take(2))
+      if (sleep) MenuAction(Icons.bedtime_outlined, p.sleeping ? 'Sleep timer (on)' : 'Sleep timer', () {
+        if (context.mounted) showSleepTimer(context);
+      }),
+      for (final a in t.artists.where((a) => a.name.isNotEmpty && !p.isBlocked(Track(id: '', title: '', artists: [a]))).take(2))
         MenuAction(Icons.block_rounded, 'Don’t play ${a.name}', () async {
-          if (await confirm(context,
+          if (context.mounted &&
+              await confirm(context,
               title: 'Don’t play ${a.name}?',
               text: 'Autoplay and song radio won’t pick their songs any more. You can still play them yourself, and undo this in Settings.',
               ok: 'Don’t play')) {

@@ -38,6 +38,48 @@ void main() {
     expect(() => b.restore('{"tracks": []}'), throwsFormatException);
   });
 
+  test('restore never deletes: playlist songs and settings lists are merged', () async {
+    final a = Library(Directory.systemTemp.createTempSync());
+    final s1 = t('aaaaaaaaaaa', 'One'), s2 = t('bbbbbbbbbbb', 'Two'), s3 = t('ccccccccccc', 'Three');
+    final p = a.createPlaylist('Mix', [s1, s2]);
+    final b = Library(Directory.systemTemp.createTempSync());
+    b.restore(a.backup());
+    b.addToPlaylist(p.id, [s3]); // only on b
+    a.renamePlaylist(p.id, 'Mix 2', '');
+    a.playlist(p.id)!.updated = b.playlist(p.id)!.updated + 1000; // a's copy is newer
+    a.setSetting('blockedArtists', [{'name': 'X', 'id': null}]);
+    a.setSetting('sheetTranspose', {'k1': 2});
+    b.setSetting('blockedArtists', [{'name': 'Y', 'id': null}]);
+    b.setSetting('sheetTranspose', {'k2': -1});
+    b.restore(a.backup());
+    final mine = b.playlist(p.id)!;
+    expect(mine.name, 'Mix 2');
+    expect(mine.trackIds, [s1.id, s2.id, s3.id]);
+    expect([for (final x in b.setting<List>('blockedArtists', const [])) (x as Map)['name']], ['Y', 'X']);
+    expect(b.setting<Map>('sheetTranspose', const {}), {'k1': 2, 'k2': -1});
+  });
+
+  test('share links: commas in names, slashes, app links in messages, junk', () async {
+    final tyler = Track(id: 'aaaaaaaaaaa', title: 'One', artists: const [ArtistRef('Tyler, The Creator')]);
+    final duo = Track(id: 'bbbbbbbbbbb', title: 'Two', artists: const [ArtistRef('A'), ArtistRef('B')]);
+    final link = SharedPlaylist('x', [tyler, duo]).toLink();
+    final back = await SharedPlaylist.read(link);
+    expect(back.tracks.first.artists.map((a) => a.name), ['Tyler, The Creator']);
+    expect(back.tracks.last.artists.map((a) => a.name), ['A', 'B']);
+    // the address GitHub Pages redirects to has a slash
+    final slash = link.replaceFirst('/playlist#', '/playlist/#');
+    expect(SharedPlaylist.looksImportable(slash), true);
+    expect((await SharedPlaylist.read(slash)).tracks.length, 2);
+    // the website's hand-off link inside a message
+    final app = 'open this v3ai-music://playlist?d=${link.split('#').last} ok';
+    expect(SharedPlaylist.looksImportable(app), true);
+    expect((await SharedPlaylist.read(app)).tracks.length, 2);
+    // a bare list of songs
+    expect(SharedPlaylist.looksImportable('[{"id":"aaaaaaaaaaa","title":"x"}]'), true);
+    // bad input gives a message, not a crash
+    await expectLater(SharedPlaylist.read('{"tracks":[{"id":"aaaaaaaaaaa","title":"x","duration":1e400,"artists":[null,5]}]}').then((p) => p.tracks.single.artists), completion(isEmpty));
+  });
+
   test('shared playlist: file and link both come back', () async {
     final tracks = [t('aaaaaaaaaaa', 'One'), t('bbbbbbbbbbb', 'Twö “quoted”')];
     final p = SharedPlaylist('Mix ✨', tracks, description: 'd');

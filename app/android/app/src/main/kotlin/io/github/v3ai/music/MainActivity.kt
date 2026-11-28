@@ -20,7 +20,10 @@ class MainActivity : AudioServiceActivity() {
 
     override fun onCreate(savedInstanceState: android.os.Bundle?) {
         super.onCreate(savedInstanceState)
-        take(intent)
+        // Only a fresh launch: when Android recreates the activity (after the process was
+        // killed, or from Recents) it hands back the original intent, already handled.
+        val fromHistory = (intent?.flags ?: 0) and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0
+        if (savedInstanceState == null && !fromHistory) take(intent)
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -33,19 +36,36 @@ class MainActivity : AudioServiceActivity() {
     // passed to Dart as text.
     private fun take(intent: Intent?) {
         if (intent == null) return
-        val text: String? = try {
+        var text: String? = null
+        var file: Uri? = null
+        try {
             when (intent.action) {
-                Intent.ACTION_SEND -> intent.getStringExtra(Intent.EXTRA_TEXT)
-                    ?: streamOf(intent)?.let { read(it) }
-                Intent.ACTION_VIEW -> intent.data?.let { if (it.scheme == "content" || it.scheme == "file") read(it) else it.toString() }
-                else -> null
+                Intent.ACTION_SEND -> {
+                    text = intent.getStringExtra(Intent.EXTRA_TEXT)
+                    if (text == null) file = streamOf(intent)
+                }
+                // only content:// files (what other apps grant us), never file:// paths
+                Intent.ACTION_VIEW -> intent.data?.let { if (it.scheme == "content") file = it else if (it.scheme != "file") text = it.toString() }
             }
         } catch (e: Exception) {
-            null
+            return
         }
-        if (text.isNullOrBlank()) return
+        if (text.isNullOrBlank() && file == null) return
         // mark it handled, so rotating the screen doesn't import it again
         intent.action = Intent.ACTION_MAIN
+        if (file == null) {
+            deliver(text!!)
+            return
+        }
+        // a file can be slow to arrive (a cloud drive) or big: read it off the main thread
+        val uri = file!!
+        Thread {
+            val t = try { read(uri) } catch (e: Throwable) { null }
+            if (!t.isNullOrBlank()) runOnUiThread { deliver(t) }
+        }.start()
+    }
+
+    private fun deliver(text: String) {
         pending.add(text)
         links?.invokeMethod("incoming", null)
     }
@@ -55,9 +75,18 @@ class MainActivity : AudioServiceActivity() {
         if (Build.VERSION.SDK_INT >= 33) intent.getParcelableExtra(Intent.EXTRA_STREAM, Uri::class.java)
         else intent.getParcelableExtra(Intent.EXTRA_STREAM)
 
+    // Playlists and backups are small; stop reading anything far bigger than that.
     private fun read(uri: Uri): String? = contentResolver.openInputStream(uri)?.use { s ->
-        val bytes = s.readBytes()
-        if (bytes.size > 20_000_000) null else String(bytes, Charsets.UTF_8)
+        val limit = 20_000_000
+        val out = java.io.ByteArrayOutputStream()
+        val buf = ByteArray(64 * 1024)
+        while (true) {
+            val n = s.read(buf)
+            if (n < 0) break
+            out.write(buf, 0, n)
+            if (out.size() > limit) return null
+        }
+        String(out.toByteArray(), Charsets.UTF_8)
     }
 
     @Deprecated("Deprecated in Java")
@@ -72,7 +101,8 @@ class MainActivity : AudioServiceActivity() {
             return
         }
         try {
-            contentResolver.openOutputStream(uri, "wt")?.use { out -> file.inputStream().use { it.copyTo(out) } }
+            val out = contentResolver.openOutputStream(uri, "wt") ?: throw java.io.IOException("can't write there")
+            out.use { o -> file.inputStream().use { it.copyTo(o) } }
             result.success(true)
         } catch (e: Exception) {
             result.error("save", e.message, null)
@@ -137,8 +167,9 @@ class MainActivity : AudioServiceActivity() {
                     }
                     // Let the user pick where to save a file (e.g. Downloads, Drive), then copy it there.
                     "saveAs" -> {
-                        saving?.second?.success(false)
-                        saving = Pair(File(call.argument<String>("path")!!), result)
+                        // an earlier save whose screen never reported back: tell it it's over
+                        saving?.second?.let { try { it.success(false) } catch (e: Exception) {} }
+                        saving = null
                         startActivityForResult(
                             Intent(Intent.ACTION_CREATE_DOCUMENT)
                                 .addCategory(Intent.CATEGORY_OPENABLE)
@@ -146,6 +177,8 @@ class MainActivity : AudioServiceActivity() {
                                 .putExtra(Intent.EXTRA_TITLE, call.argument<String>("name")),
                             SAVE_AS
                         )
+                        // only once the picker is open (if it throws, the error below answers)
+                        saving = Pair(File(call.argument<String>("path")!!), result)
                     }
                     "open" -> {
                         startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(call.argument<String>("url"))).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))

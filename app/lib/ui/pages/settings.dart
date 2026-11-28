@@ -154,6 +154,7 @@ Future<void> restoreBackup(BuildContext context, String text) async {
     Nav.toast('That file isn’t a music backup');
     return;
   }
+  NetArt.limit = App.lib.setting<num>('artCacheMB', 300).toInt() << 20; // the backup's cache size
   final parts = [
     if (r.playlists > 0) '${r.playlists} playlist${r.playlists == 1 ? '' : 's'}',
     if (r.liked > 0) '${songs(r.liked)} in Liked Songs',

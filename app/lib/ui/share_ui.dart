@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:file_selector/file_selector.dart';
@@ -185,7 +186,7 @@ class _ChooseFile {
 
 /// Read [text] (link or file contents) and offer to add the playlist.
 Future<void> openShared(BuildContext context, String text) async {
-  if (text.trimLeft().startsWith('{') && text.contains('"music-backup"')) {
+  if (_isBackup(text)) {
     // a backup file opened with music
     if (await confirm(context, title: 'Restore this backup?', text: 'Its playlists, liked songs and library are added to what you have here. Nothing is deleted.', ok: 'Restore') &&
         context.mounted) {
@@ -194,31 +195,61 @@ Future<void> openShared(BuildContext context, String text) async {
     return;
   }
   SharedPlaylist p;
-  final loading = text.trim().startsWith('{') ? null : _showLoading(context);
+  final loading = text.trim().startsWith('{') ? null : _Loading();
   try {
     p = await SharedPlaylist.read(text);
   } catch (e) {
-    loading?.call();
+    if (loading?.cancelled ?? false) return;
+    loading?.close();
     Nav.toast(e is String ? e : 'Couldn’t read that playlist');
     return;
   }
-  loading?.call();
+  if (loading?.cancelled ?? false) return; // dismissed with Back while it loaded
+  loading?.close();
   if (!context.mounted) return;
   await previewShared(context, p);
 }
 
-VoidCallback _showLoading(BuildContext context) {
-  var open = true;
-  showDialog<void>(
-    context: context,
-    useRootNavigator: true,
-    barrierDismissible: false,
-    builder: (c) => const Center(child: CircularProgressIndicator(color: C.text)),
-  ).then((_) => open = false);
-  return () {
-    if (open) Navigator.of(context, rootNavigator: true).pop();
-    open = false;
-  };
+bool _isBackup(String text) {
+  final t = text.trimLeft();
+  if (!t.startsWith('{') || !t.contains('music-backup')) return false;
+  try {
+    final j = jsonDecode(t);
+    return j is Map && j['format'] == 'music-backup';
+  } catch (_) {
+    return false;
+  }
+}
+
+/// A spinner over everything while a playlist loads. Closes only itself, whatever
+/// else was opened on top in the meantime.
+class _Loading {
+  _Loading() {
+    final nav = Nav.rootKey.currentState;
+    if (nav == null) return;
+    final r = DialogRoute<void>(
+      context: nav.context,
+      barrierDismissible: false,
+      builder: (_) => const Center(child: CircularProgressIndicator(color: C.text)),
+    );
+    _route = r;
+    nav.push(r).then((_) {
+      if (!_closing) cancelled = true;
+      _route = null;
+    });
+  }
+
+  DialogRoute<void>? _route;
+  bool _closing = false;
+  bool cancelled = false;
+
+  void close() {
+    final r = _route;
+    _route = null;
+    if (r == null) return;
+    _closing = true;
+    if (r.isActive) r.navigator?.removeRoute(r);
+  }
 }
 
 /// What's in a shared playlist, with Add / Play.

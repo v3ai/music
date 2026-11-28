@@ -23,11 +23,8 @@ final class LinkInbox: NSObject {
   private var pending: [String] = []
   private var channel: FlutterMethodChannel?
 
-  /// Call before launch finishes, so the link that started the app isn't missed.
+  /// Links that arrive before this is attached wait in [pending].
   func attach(_ messenger: FlutterBinaryMessenger) {
-    NSAppleEventManager.shared().setEventHandler(
-      self, andSelector: #selector(handleURL(_:reply:)),
-      forEventClass: AEEventClass(kInternetEventClass), andEventID: AEEventID(kAEGetURL))
     let c = FlutterMethodChannel(name: "music/links", binaryMessenger: messenger)
     c.setMethodCallHandler { [weak self] call, result in
       guard let self = self, call.method == "incoming" else {
@@ -40,10 +37,8 @@ final class LinkInbox: NSObject {
     channel = c
   }
 
-  @objc private func handleURL(_ event: NSAppleEventDescriptor, reply: NSAppleEventDescriptor) {
-    guard let link = event.paramDescriptor(forKeyword: keyDirectObject)?.stringValue else { return }
+  func add(_ link: String) {
     pending.append(link)
     channel?.invokeMethod("incoming", arguments: nil)
-    NSApp.activate(ignoringOtherApps: true)
   }
 }

@@ -230,15 +230,23 @@ class Library extends ChangeNotifier {
       if (mine == null) {
         playlists.add(b);
         nPlaylists++;
-      } else if (b.updated > mine.updated) {
-        mine
-          ..name = b.name
-          ..description = b.description
-          ..updated = b.updated;
+      } else {
+        // nothing is deleted: the newer copy's name and order, plus any songs only
+        // the other one has
+        final newer = b.updated > mine.updated;
+        final first = newer ? b.trackIds : mine.trackIds;
+        final merged = [...first, for (final id in newer ? mine.trackIds : b.trackIds) if (!first.contains(id)) id];
+        final changed = newer && (mine.name != b.name || mine.description != b.description) || merged.length != mine.trackIds.length || !_sameOrder(merged, mine.trackIds);
+        if (newer) {
+          mine
+            ..name = b.name
+            ..description = b.description
+            ..updated = b.updated;
+        }
         mine.trackIds
           ..clear()
-          ..addAll(b.trackIds);
-        nPlaylists++;
+          ..addAll(merged);
+        if (changed) nPlaylists++;
       }
     }
     var nSaved = 0;
@@ -259,10 +267,33 @@ class Library extends ChangeNotifier {
       if (!recentSearches.contains(q) && recentSearches.length < 20) recentSearches.add(q);
     }
     final s = Map<String, dynamic>.from(j['settings'] ?? const {})..remove('volume');
-    settings.addAll(s);
+    for (final e in s.entries) {
+      settings[e.key] = _mergeSetting(settings[e.key], e.value);
+    }
     _changed();
     final dl = [for (final id in List<String>.from(root['downloaded'] ?? const [])) if (tracks[id] != null && !isDownloaded(id)) tracks[id]!];
     return (playlists: nPlaylists, liked: nLiked, saved: nSaved, downloaded: dl);
+  }
+
+  static bool _sameOrder(List<String> a, List<String> b) {
+    if (a.length != b.length) return false;
+    for (var i = 0; i < a.length; i++) {
+      if (a[i] != b[i]) return false;
+    }
+    return true;
+  }
+
+  /// A restored setting: lists are combined (e.g. artists you don't want to hear),
+  /// maps keep this device's entries and gain the backup's others (e.g. each sheet's
+  /// key), and single values come from the backup.
+  static Object? _mergeSetting(Object? mine, Object? theirs) {
+    if (mine is List && theirs is List) {
+      String key(Object? e) => e is Map && e['name'] != null ? 'name:${e['name'].toString().toLowerCase()}' : jsonEncode(e);
+      final have = {for (final e in mine) key(e)};
+      return [...mine, for (final e in theirs) if (have.add(key(e))) e];
+    }
+    if (mine is Map && theirs is Map) return {...theirs, ...mine};
+    return theirs;
   }
 
   void remember(Iterable<Track> ts) {

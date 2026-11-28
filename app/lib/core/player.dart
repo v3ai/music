@@ -303,7 +303,10 @@ class Player extends ChangeNotifier {
       await Future.delayed(const Duration(milliseconds: 200));
       if (gen != _sleepGen) break;
     }
-    if (gen == _sleepGen) await audio.pause();
+    if (gen == _sleepGen) {
+      _loadSeq++; // a song still loading (one just ended, or a skip) mustn't start playing again
+      await audio.pause();
+    }
     await audio.setVolume(_gain(volume));
     notifyListeners();
   }
@@ -334,6 +337,8 @@ class Player extends ChangeNotifier {
       for (var i = queue.length - 1; i > index; i--) {
         if (autoIds.contains(queue[i].id) && isBlocked(queue[i])) queue.removeAt(i);
       }
+      // and from the order shuffle goes back to
+      _unshuffled?.removeWhere((t) => autoIds.contains(t.id) && isBlocked(t) && t.id != current?.id);
       _changed();
     }
   }

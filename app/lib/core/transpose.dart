@@ -61,7 +61,8 @@ String transposeSheet(String content, int semis) {
     var line = lines[li];
     final plain = line.replaceAll(RegExp(r'\[/?tab\]'), '');
     final tm = _tabLine.firstMatch(plain);
-    if (tm != null && !line.contains('[ch]')) {
+    // (a tab line has dashes: "A | 2nd time only" is a lyric)
+    if (tm != null && !line.contains('[ch]') && '-'.allMatches(tm.group(2)!).length >= 2) {
       final start = line.indexOf(tm.group(1)!) + tm.group(1)!.length;
       out.write(line.substring(0, start));
       out.write(_shiftFrets(line.substring(start), semis));
@@ -95,41 +96,84 @@ String transposeSheet(String content, int semis) {
   return out.toString();
 }
 
-/// "--3--5h7--" up 2 → "--5--7h9--". Frets that would go below 0 go up an octave.
-String _shiftFrets(String s, int semis) {
+/// "--3--5h7--" up 2 → "--5--7h9--". A fret that gets longer or shorter is made up
+/// for in the next run of dashes (never the only dash between two notes), so the
+/// strings stay lined up. Frets that would go below 0 go up an octave.
+String _shiftFrets(String body, int semis) {
+  // a note after the last bar line (" x2", " (repeat)") isn't frets
+  var tail = '';
+  final lastBar = body.lastIndexOf('|');
+  if (lastBar >= 0) {
+    final sp = body.indexOf(RegExp(r'\s'), lastBar);
+    if (sp >= 0) {
+      tail = body.substring(sp);
+      body = body.substring(0, sp);
+    }
+  }
+  bool digit(int i) => body.codeUnitAt(i) >= 48 && body.codeUnitAt(i) <= 57;
   final out = StringBuffer();
+  var debt = 0; // columns this line is longer (+) or shorter (−) than it was
   var i = 0;
-  while (i < s.length) {
-    final c = s.codeUnitAt(i);
-    if (c >= 48 && c <= 57) {
+  while (i < body.length) {
+    if (digit(i)) {
       var j = i;
-      while (j < s.length && s.codeUnitAt(j) >= 48 && s.codeUnitAt(j) <= 57) {
+      while (j < body.length && digit(j)) {
         j++;
       }
-      final old = s.substring(i, j);
-      var f = int.parse(old) + semis;
-      while (f < 0) {
-        f += 12;
+      for (final note in _notes(body.substring(i, j))) {
+        var f = int.parse(note) + semis;
+        while (f < 0) {
+          f += 12;
+        }
+        while (f > 24) {
+          f -= 12;
+        }
+        out.write(f);
+        debt += '$f'.length - note.length;
       }
-      while (f > 24) {
-        f -= 12;
-      }
-      final now = '$f';
-      out.write(now);
       i = j;
-      final extra = now.length - old.length;
-      if (extra > 0) {
-        // take up the dash after it, so the strings stay lined up
-        if (i < s.length && s[i] == '-') i++;
-      } else if (extra < 0) {
-        out.write('-');
-      }
       continue;
     }
-    out.writeCharCode(c);
+    if (body[i] == '-') {
+      var j = i;
+      while (j < body.length && body[j] == '-') {
+        j++;
+      }
+      var n = j - i;
+      if (debt > 0) {
+        final take = (n - 1).clamp(0, debt); // keep at least one dash between notes
+        n -= take;
+        debt -= take;
+      } else if (debt < 0) {
+        n -= debt;
+        debt = 0;
+      }
+      out.write('-' * n);
+      i = j;
+      continue;
+    }
+    if (body[i] == '|' && debt < 0) {
+      out.write('-' * -debt); // keep the bar lines where they were
+      debt = 0;
+    }
+    out.write(body[i]);
     i++;
   }
-  return out.toString();
+  if (debt < 0) out.write('-' * -debt);
+  return '$out$tail';
+}
+
+/// Digits written together are separate notes when they can't be one fret:
+/// "1012" → 10, 12; "00" → 0, 0.
+List<String> _notes(String run) {
+  final notes = <String>[];
+  var i = 0;
+  while (i < run.length) {
+    final two = i + 1 < run.length && run[i] != '0' && int.parse(run.substring(i, i + 2)) <= 24;
+    notes.add(run.substring(i, i + (two ? 2 : 1)));
+    i += two ? 2 : 1;
+  }
+  return notes;
 }
 
 // ---------------------------------------------------------------- chord shapes
@@ -218,8 +262,10 @@ ChordShape? shapeFor(String chord) {
   // otherwise a barre chord, as low on the neck as it goes
   List<int>? best;
   var bestFret = 99;
+  // a shape for this kind of chord if either form has one; plain major only if neither does
+  final known = _eShape.containsKey(q) || _aShape.containsKey(q);
   for (final (shape, open) in [(_eShape, 4), (_aShape, 9)]) {
-    final t = shape[q] ?? shape[''];
+    final t = known ? shape[q] : shape[''];
     if (t == null) continue;
     var fret = (root - open) % 12;
     if (fret == 0) fret = 12; // open forms are in the table above

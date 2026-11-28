@@ -132,7 +132,7 @@ class _SheetViewState extends State<SheetView> with SingleTickerProviderStateMix
       map[_key] = n;
     }
     App.lib.setSetting('sheetTranspose', map);
-    setState(() {});
+    if (mounted) setState(() {}); // the menu can outlive this sheet (the song changed)
   }
 
   String _semisLabel(int n) => n == 0 ? 'Key' : '${n > 0 ? '+' : '−'}${n.abs()}';

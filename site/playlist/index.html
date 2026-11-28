@@ -87,7 +87,7 @@
     const n = document.createElement('span'); n.className = 'n'; n.textContent = i + 1;
     const a = document.createElement('a'); a.href = `https://music.youtube.com/watch?v=${r[0]}`; a.rel = 'noopener'; a.target = '_blank';
     const t = document.createElement('div'); t.className = 't'; t.textContent = r[1] || r[0];
-    const ar = document.createElement('div'); ar.className = 'a'; ar.textContent = r[2] || '';
+    const ar = document.createElement('div'); ar.className = 'a'; ar.textContent = Array.isArray(r[2]) ? r[2].join(', ') : (r[2] || '');
     a.append(t, ar);
     const d = document.createElement('span'); d.className = 'd'; d.textContent = +r[3] ? fmt(+r[3]) : '';
     li.append(n, a, d);
@@ -121,7 +121,7 @@
     const file = {
       format: 'music-playlist', version: 1, name,
       ...(pl.d ? { description: String(pl.d) } : {}),
-      tracks: tracks.map((r) => ({ id: r[0], title: r[1], artists: r[2] ? String(r[2]).split(', ') : [], ...(+r[3] ? { duration: +r[3] } : {}) })),
+      tracks: tracks.map((r) => ({ id: r[0], title: r[1], artists: Array.isArray(r[2]) ? r[2].map(String) : (r[2] ? [String(r[2])] : []), ...(+r[3] ? { duration: +r[3] } : {}) })),
     };
     const a = document.createElement('a');
     a.href = URL.createObjectURL(new Blob([JSON.stringify(file, null, 2)], { type: 'application/json' }));

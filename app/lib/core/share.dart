@@ -62,7 +62,7 @@ class SharedPlaylist {
     if (e is! Map) return null;
     final id = (e['id'] ?? e['videoId'])?.toString() ?? '';
     if (!_isVideoId(id)) return null;
-    ArtistRef artist(Object? a) => a is Map ? ArtistRef((a['name'] ?? '').toString(), a['id']?.toString()) : ArtistRef(a.toString());
+    ArtistRef artist(Object? a) => a is Map ? ArtistRef((a['name'] ?? '').toString(), a['id']?.toString()) : ArtistRef(a is String ? a : '');
     final artists = switch (e['artists'] ?? e['artist']) {
       List l => [for (final a in l) artist(a)],
       null => const <ArtistRef>[],
@@ -75,7 +75,7 @@ class SharedPlaylist {
       title: (e['title'] ?? id).toString(),
       artists: artists.where((a) => a.name.isNotEmpty).toList(),
       album: al == null ? null : (al is Map ? AlbumRef((al['name'] ?? '').toString(), al['id']?.toString()) : AlbumRef(al.toString())),
-      duration: dur is num ? dur.round() : int.tryParse('$dur'),
+      duration: dur is num && dur.isFinite && dur >= 0 && dur < 1e7 ? dur.round() : int.tryParse('$dur'),
       art: e['art']?.toString() ?? 'https://i.ytimg.com/vi/$id/hqdefault.jpg',
       isVideo: e['video'] == true || e['isVideo'] == true,
       explicit: e['explicit'] == true,
@@ -94,7 +94,8 @@ class SharedPlaylist {
       'n': name,
       if (description.isNotEmpty) 'd': description,
       't': [
-        for (final t in tracks) [t.id, t.title, t.artistNames, t.duration ?? 0],
+        // one artist as a name, several as a list (names can contain ", ")
+        for (final t in tracks) [t.id, t.title, t.artists.length == 1 ? t.artists.single.name : [for (final a in t.artists) a.name], t.duration ?? 0],
       ],
     });
     final packed = ZLibEncoder(raw: true, level: 9).convert(utf8.encode(compact));
@@ -111,15 +112,16 @@ class SharedPlaylist {
       for (final r in j['t'] as List) {
         if (r is! List || r.isEmpty || !_isVideoId('${r[0]}')) continue;
         final id = '${r[0]}';
-        final artist = r.length > 2 ? '${r[2]}' : '';
+        final names = r.length < 3 || r[2] == null ? const <Object?>[] : (r[2] is List ? r[2] as List : [r[2]]);
         ts.add(Track(
           id: id,
           title: r.length > 1 ? '${r[1]}' : id,
-          artists: [for (final a in artist.split(', ')) if (a.isNotEmpty) ArtistRef(a)],
+          artists: [for (final a in names) if (a is String && a.isNotEmpty) ArtistRef(a)],
           duration: r.length > 3 && r[3] is num && r[3] > 0 ? (r[3] as num).round() : null,
           art: 'https://i.ytimg.com/vi/$id/hqdefault.jpg',
         ));
       }
+      if (ts.isEmpty) return null;
       return SharedPlaylist((j['n'] ?? 'Shared playlist').toString(), ts, description: (j['d'] ?? '').toString());
     } catch (_) {
       return null;
@@ -127,6 +129,11 @@ class SharedPlaylist {
   }
 
   // ---------------------------------------------------------------- reading anything
+
+  // a share link, with or without the slash GitHub Pages adds after "playlist"
+  static final _packed = RegExp(r'(?:/music/playlist/?|v3ai-music://playlist/?)#([A-Za-z0-9_%-]+)');
+  // what the website hands the app: v3ai-music://playlist?d=…
+  static final _appLink = RegExp(r'v3ai-music://playlist/?\?(?:[^#\s]*&)?d=([A-Za-z0-9_%-]+)');
 
   /// The YouTube / YouTube Music playlist id in a link, if it is one.
   static String? youtubeListId(String text) {
@@ -137,7 +144,7 @@ class SharedPlaylist {
   /// Is this something [read] can turn into a playlist?
   static bool looksImportable(String text) {
     final s = text.trim();
-    return s.startsWith('{') || s.contains('/music/playlist#') || s.startsWith('v3ai-music://playlist') || youtubeListId(s) != null;
+    return s.startsWith('{') || s.startsWith('[') || _packed.hasMatch(s) || _appLink.hasMatch(s) || youtubeListId(s) != null;
   }
 
   /// Reads a share link, the contents of a .json file, a v3ai-music:// link, or a
@@ -158,15 +165,15 @@ class SharedPlaylist {
       return p;
     }
     // a share link, maybe inside a longer message
-    final packed = RegExp(r'(?:/music/playlist/?|v3ai-music://playlist/?)#([A-Za-z0-9_%-]+)').firstMatch(s);
+    final packed = _packed.firstMatch(s);
     if (packed != null) {
       final p = _fromPacked(packed.group(1)!);
       if (p == null) throw 'That link is incomplete. Ask for it again, or for the .json file.';
       return p;
     }
-    final q = Uri.tryParse(s)?.queryParameters['d'];
-    if (q != null && s.startsWith('v3ai-music:')) {
-      final p = _fromPacked(q);
+    final q = _appLink.firstMatch(s);
+    if (q != null) {
+      final p = _fromPacked(q.group(1)!);
       if (p == null) throw 'That link is incomplete.';
       return p;
     }

@@ -121,10 +121,12 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
     } else if (k == LogicalKeyboardKey.keyT && p.current != null) {
       openNowPlaying(context, tabs: true);
     } else if (k == LogicalKeyboardKey.escape) {
-      if (selection.active) {
+      // close what's on top first (Now Playing, a sheet); then stop picking songs
+      final root = Nav.rootKey.currentState;
+      if (root != null && root.canPop()) {
+        root.maybePop();
+      } else if (selection.active) {
         selection.clear();
-      } else {
-        Nav.rootKey.currentState?.maybePop();
       }
     } else {
       return false;

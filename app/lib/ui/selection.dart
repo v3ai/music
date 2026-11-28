@@ -12,6 +12,7 @@ import 'widgets.dart';
 class TrackSelection extends ChangeNotifier {
   final _picked = <String>{};
   List<Track> _scope = const [];
+  Object? _key; // which list: its route, so a rebuilt copy of it counts as the same list
   String? playlistId; // set when the list is one of your playlists
   String? _last; // for Shift-click ranges
 
@@ -23,27 +24,31 @@ class TrackSelection extends ChangeNotifier {
   /// The picked songs, in list order.
   List<Track> get tracks => [for (final t in _scope) if (_picked.contains(t.id)) t];
 
-  void _enter(List<Track> scope, String? playlist) {
-    if (!identical(scope, _scope)) {
+  void _enter(List<Track> scope, String? playlist, Object? key) {
+    final k = key ?? scope;
+    if (k != _key) {
       _picked.clear();
-      _scope = scope;
+      _last = null;
+      _key = k;
       playlistId = playlist;
     }
+    _scope = scope;
   }
 
-  void toggle(Track t, List<Track> scope, {String? playlistId}) {
-    _enter(scope, playlistId);
+  void toggle(Track t, List<Track> scope, {String? playlistId, Object? key}) {
+    _enter(scope, playlistId, key);
     if (!_picked.remove(t.id)) _picked.add(t.id);
     _last = t.id;
+    if (_picked.isEmpty) return clear();
     notifyListeners();
   }
 
   /// Shift-click: everything from the last song picked to this one.
-  void range(Track t, List<Track> scope, {String? playlistId}) {
-    _enter(scope, playlistId);
+  void range(Track t, List<Track> scope, {String? playlistId, Object? key}) {
+    _enter(scope, playlistId, key);
     final a = _scope.indexWhere((x) => x.id == _last);
     final b = _scope.indexWhere((x) => x.id == t.id);
-    if (a < 0 || b < 0) return toggle(t, scope, playlistId: playlistId);
+    if (a < 0 || b < 0) return toggle(t, scope, playlistId: playlistId, key: key);
     for (var i = a < b ? a : b; i <= (a < b ? b : a); i++) {
       _picked.add(_scope[i].id);
     }
@@ -51,13 +56,28 @@ class TrackSelection extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// The list was rebuilt (the library changed): use the new copy, and let go of
+  /// songs that are no longer in it.
+  void refresh(Object key, List<Track> scope) {
+    if (!active || key != _key || identical(scope, _scope)) return;
+    _scope = scope;
+    final ids = {for (final t in scope) t.id};
+    _picked.retainWhere(ids.contains);
+    if (_picked.isEmpty) return clear();
+    notifyListeners();
+  }
+
+  bool isScope(List<Track> scope) => identical(scope, _scope);
+
   void selectAll() {
     _picked.addAll(_scope.map((t) => t.id));
     notifyListeners();
   }
 
   void clear() {
-    if (_picked.isEmpty) return;
+    _last = null;
+    _key = null;
+    if (_picked.isEmpty && _scope.isEmpty) return;
     _picked.clear();
     _scope = const [];
     playlistId = null;
