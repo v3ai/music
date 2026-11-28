@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Android's own backup (to the user's Google account, and phone-to-phone moves):
+     the library and settings, not downloaded songs, which are too big for it. -->
+<full-backup-content>
+    <include domain="file" path="library.json"/>
+</full-backup-content>

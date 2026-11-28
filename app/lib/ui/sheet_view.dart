@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../core/app.dart';
 import '../core/tabs.dart';
+import '../core/transpose.dart';
 import '../core/ug.dart';
 import '../models.dart';
 import 'theme.dart';
@@ -44,7 +45,14 @@ class _SheetViewState extends State<SheetView> with SingleTickerProviderStateMix
   double _anchorBeats = 0, _anchorT = 0;
   bool _dragging = false;
   double? _songBpm; // from Songsterr's tempo map, if it has the song
-  double _fitBpm = 100; // fits the whole sheet into the song
+  /// The tempo that fits the whole sheet into the song.
+  double get _fitBpm {
+    final p = App.player;
+    final playing = p.current?.id == widget.track.id ? p.duration.inMilliseconds / 1000 : 0.0;
+    final dur = playing > 0 ? playing : (widget.track.duration ?? 0).toDouble();
+    if (dur <= 0 || _beats.length < 2 || _beats.last <= 0) return 100;
+    return (_beats.last / (dur * .92 / 60)).clamp(30, 300).toDouble();
+  }
   String? _layoutKey;
 
   @override
@@ -106,6 +114,77 @@ class _SheetViewState extends State<SheetView> with SingleTickerProviderStateMix
       App.lib.setSetting('sheetBpm', map);
     });
     setState(() {});
+  }
+
+  /// Semitones this sheet is moved by (saved per sheet).
+  int get _semis => (App.lib.setting<Map>('sheetTranspose', const {})[_key] as num?)?.toInt() ?? 0;
+
+  void _setSemis(int n) {
+    n = ((n + 6) % 12 + 12) % 12 - 6; // −6 … +5: the nearest way round
+    final map = Map<String, dynamic>.of(App.lib.setting<Map>('sheetTranspose', const {}).cast<String, dynamic>());
+    if (n == 0) {
+      map.remove(_key);
+    } else {
+      map[_key] = n;
+    }
+    App.lib.setSetting('sheetTranspose', map);
+    setState(() {});
+  }
+
+  String _semisLabel(int n) => n == 0 ? 'Key' : '${n > 0 ? '+' : '−'}${n.abs()}';
+
+  Future<void> _transposeMenu(BuildContext anchor, UgSheet sheet) async {
+    final box = anchor.findRenderObject() as RenderBox;
+    final overlay = Overlay.of(anchor).context.findRenderObject() as RenderBox;
+    final pos = box.localToGlobal(box.size.bottomLeft(Offset.zero), ancestor: overlay);
+    await showMenu<void>(
+      context: anchor,
+      position: RelativeRect.fromLTRB(pos.dx, pos.dy, overlay.size.width - pos.dx - box.size.width, 0),
+      color: C.raised,
+      items: [
+        PopupMenuItem<void>(
+          enabled: false,
+          padding: EdgeInsets.zero,
+          child: StatefulBuilder(
+            builder: (c, set) {
+              final n = _semis;
+              final key = sheet.key == null || sheet.key!.isEmpty ? null : sheet.key!;
+              final spelling = spellingOf([?key]);
+              return Padding(
+                padding: const EdgeInsets.fromLTRB(16, 8, 8, 4),
+                child: DefaultTextStyle(
+                  style: const TextStyle(color: C.text, fontSize: 14),
+                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+                    const Text('Transpose', style: TextStyle(fontWeight: FontWeight.w700)),
+                    const SizedBox(height: 2),
+                    Text(
+                      key == null
+                          ? (n == 0 ? 'Original key' : '${n.abs()} semitone${n.abs() == 1 ? '' : 's'} ${n > 0 ? 'up' : 'down'}')
+                          : (n == 0 ? 'Key of $key' : 'Key of ${transposeKey(key, n, spelling: spelling)} (from $key)'),
+                      style: subtle,
+                    ),
+                    const SizedBox(height: 6),
+                    Row(mainAxisSize: MainAxisSize.min, children: [
+                      IconBtn(Icons.remove_rounded, size: 20, tooltip: 'Down a semitone', onTap: () => set(() => _setSemis(n - 1))),
+                      SizedBox(
+                        width: 44,
+                        child: Text(n == 0 ? '0' : _semisLabel(n), textAlign: TextAlign.center, style: const TextStyle(fontFamily: _mono, fontWeight: FontWeight.w700, fontSize: 15)),
+                      ),
+                      IconBtn(Icons.add_rounded, size: 20, tooltip: 'Up a semitone', onTap: () => set(() => _setSemis(n + 1))),
+                      const SizedBox(width: 8),
+                      TextButton(
+                        onPressed: n == 0 ? null : () => set(() => _setSemis(0)),
+                        child: Text('Reset', style: TextStyle(color: n == 0 ? C.faint : C.text, fontWeight: FontWeight.w600)),
+                      ),
+                    ]),
+                  ]),
+                ),
+              );
+            },
+          ),
+        ),
+      ],
+    );
   }
 
   void _playState() {
@@ -202,6 +281,26 @@ class _SheetViewState extends State<SheetView> with SingleTickerProviderStateMix
               Expanded(
                 child: Align(alignment: Alignment.centerLeft, child: widget.picker('${v.kind} · ★ ${v.rating.toStringAsFixed(1)}')),
               ),
+              Builder(
+                builder: (b) => Tooltip(
+                  message: 'Transpose',
+                  child: InkWell(
+                    borderRadius: BorderRadius.circular(6),
+                    onTap: () => _transposeMenu(b, sheet),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 6),
+                      child: Row(mainAxisSize: MainAxisSize.min, children: [
+                        Icon(Icons.swap_vert_rounded, size: 17, color: _semis == 0 ? C.sub : Colors.white),
+                        const SizedBox(width: 2),
+                        Text(
+                          _semisLabel(_semis),
+                          style: TextStyle(fontFamily: _mono, fontWeight: FontWeight.w700, fontSize: 13, color: _semis == 0 ? C.sub : Colors.white),
+                        ),
+                      ]),
+                    ),
+                  ),
+                ),
+              ),
               if (_follow) _tempo(),
               IconBtn(
                 Icons.keyboard_double_arrow_down_rounded,
@@ -268,15 +367,17 @@ class _SheetViewState extends State<SheetView> with SingleTickerProviderStateMix
         return tp.width / 10;
       }
 
-      var cols = ((box.maxWidth - 4) / charW(size)).floor();
+      var cols = ((box.maxWidth - 14) / charW(size)).floor();
       if (cols < 40) {
         size = math.max(10.5, size * cols / 40);
-        cols = ((box.maxWidth - 4) / charW(size)).floor();
+        cols = ((box.maxWidth - 14) / charW(size)).floor();
       }
-      final lines = layoutSheet(sheet.content, math.max(20, cols));
+      final semis = _semis;
+      final content = semis == 0 ? sheet.content : transposeSheet(sheet.content, semis);
+      final lines = layoutSheet(content, math.max(20, cols));
 
-      // re-time the sheet when its layout changes (first build, resize)
-      final lk = '${box.maxWidth.round()}x$size';
+      // re-time the sheet when its layout changes (first build, resize, transpose)
+      final lk = '${box.maxWidth.round()}x$size/$semis';
       if (lk != _layoutKey) {
         final weights = sheetBeats(lines);
         final paced = [
@@ -294,8 +395,6 @@ class _SheetViewState extends State<SheetView> with SingleTickerProviderStateMix
           _beats = beats;
           _keys = [for (final _ in paced) GlobalKey()];
           _ys = null;
-          final dur = App.player.current?.id == widget.track.id ? App.player.duration.inMilliseconds / 1000 : (widget.track.duration ?? 0).toDouble();
-          if (dur > 0 && beats.last > 0) _fitBpm = (beats.last / (dur * .92 / 60)).clamp(30, 300).toDouble();
         });
         if (first) {
           // the sheet starts after a short intro
@@ -310,9 +409,17 @@ class _SheetViewState extends State<SheetView> with SingleTickerProviderStateMix
       final info = [
         if (sheet.capo > 0) 'Capo ${_ordinal(sheet.capo)} fret',
         if (sheet.tuning != null && sheet.tuning != 'E A D G B E') 'Tuning ${sheet.tuning}',
-        if (sheet.key != null && sheet.key!.isNotEmpty) 'Key ${sheet.key}',
+        if (sheet.key != null && sheet.key!.isNotEmpty)
+          semis == 0 ? 'Key ${sheet.key}' : 'Key ${transposeKey(sheet.key!, semis, spelling: spellingOf([sheet.key!]))} (from ${sheet.key})',
         if (_songBpm != null) '${_songBpm!.round()} BPM',
       ];
+      // the sheet's own shapes; after transposing, standard shapes for the new chords
+      final shapes = semis == 0 || sheet.chords.isEmpty
+          ? sheet.chords
+          : [
+              for (final name in {for (final m in RegExp(r'\[ch\](.*?)\[/ch\]').allMatches(content)) m.group(1)!.trim()})
+                ?shapeFor(name),
+            ];
       return NotificationListener<UserScrollNotification>(
         onNotification: _onScroll,
         child: ShaderMask(
@@ -338,15 +445,15 @@ class _SheetViewState extends State<SheetView> with SingleTickerProviderStateMix
                       style: const TextStyle(color: C.sub, fontSize: 13, fontWeight: FontWeight.w600),
                     ),
                   ),
-                if (sheet.chords.isNotEmpty)
+                if (shapes.isNotEmpty)
                   SizedBox(
                     height: 112,
                     child: ListView(
                       scrollDirection: Axis.horizontal,
-                      children: [for (final ch in sheet.chords) Padding(padding: const EdgeInsets.only(right: 14), child: ChordDiagram(ch))],
+                      children: [for (final ch in shapes) Padding(padding: const EdgeInsets.only(right: 14), child: ChordDiagram(ch))],
                     ),
                   ),
-                if (sheet.chords.isNotEmpty) const SizedBox(height: 10),
+                if (shapes.isNotEmpty) const SizedBox(height: 10),
                 for (var i = 0; i < lines.length; i++) KeyedSubtree(key: pacedAt[i], child: _line(lines[i], size)),
                 Padding(
                   key: _endKey,

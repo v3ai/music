@@ -4,6 +4,7 @@ import 'package:audio_service/audio_service.dart';
 import 'package:just_audio_media_kit/just_audio_media_kit.dart';
 import 'package:path_provider/path_provider.dart';
 
+import '../models.dart';
 import '../yt/innertube.dart';
 import '../yt/ytm.dart';
 import 'desktop_integration.dart';
@@ -47,6 +48,8 @@ class App {
 
     lib = Library(support);
     await lib.load();
+    NetArt.limit = lib.setting<num>('artCacheMB', 300).toInt() << 20;
+    Future.delayed(const Duration(seconds: 20), NetArt.trim);
     ytm = Ytm(client: InnerTube(hl: 'en', gl: gl));
     resolver = StreamResolver(configFile: File('${support.path}/clients.json'));
     resolver.refreshClients().ignore();
@@ -79,5 +82,18 @@ class App {
     integrateAppImage().ignore();
     updater = Updater(Directory('${support.path}/updates'));
     updater.start().ignore();
+
+    // for automated tests: start playing a song as soon as the app opens
+    // (a video id, or "q:" and something to search for)
+    final test = Platform.environment['MUSIC_TEST_PLAY'];
+    if (test != null && test.isNotEmpty) _testPlay(test).ignore();
+  }
+
+  static Future<void> _testPlay(String what) async {
+    Track? t;
+    try {
+      t = what.startsWith('q:') ? (await ytm.searchSongs(what.substring(2))).firstOrNull : (await ytm.radio(what)).where((r) => r.id == what).firstOrNull;
+    } catch (_) {}
+    await player.playTrack(t ?? Track(id: what, title: 'Test'));
   }
 }

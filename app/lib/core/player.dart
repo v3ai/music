@@ -64,8 +64,13 @@ class Player extends ChangeNotifier {
     handler = h..player = this;
     volume = lib.setting<num>('volume', 1.0).toDouble().clamp(0.0, 1.0);
     await audio.setVolume(_gain(volume));
+    // "completed" can be reported more than once for the same ending (e.g. again when
+    // playing/paused changes); act on it once, or a song gets skipped
+    var ended = false;
     audio.playerStateStream.listen((s) {
-      if (s.processingState == ProcessingState.completed) _onComplete();
+      final done = s.processingState == ProcessingState.completed;
+      if (done && !ended) _onComplete();
+      ended = done;
       notifyListeners();
     });
     audio.playbackEventStream.listen((_) => handler.sync(), onError: (Object e, StackTrace _) => _onError(e));
@@ -258,6 +263,76 @@ class Player extends ChangeNotifier {
     _changed();
   }
 
+  /// Shuffle what's coming up again (songs you queued yourself stay first).
+  void reshuffle() {
+    if (index + 2 >= queue.length) return;
+    final after = queue.sublist(index + 1);
+    final mine = after.where((t) => _userIds.contains(t.id)).toList();
+    final rest = after.where((t) => !_userIds.contains(t.id)).toList()..shuffle();
+    queue = [...queue.sublist(0, index + 1), ...mine, ...rest];
+    _changed();
+  }
+
+  // ---------------------------------------------------------------- sleep timer
+
+  DateTime? sleepAt; // pause at this time
+  bool sleepAtEnd = false; // or when the current song ends
+  Timer? _sleepTimer;
+
+  bool get sleeping => sleepAt != null || sleepAtEnd;
+
+  void setSleep(Duration? after, {bool endOfSong = false}) {
+    _sleepTimer?.cancel();
+    sleepAt = after == null ? null : DateTime.now().add(after);
+    sleepAtEnd = endOfSong;
+    if (after != null) _sleepTimer = Timer(after, _sleepNow);
+    notifyListeners();
+  }
+
+  Future<void> _sleepNow() async {
+    sleepAt = null;
+    sleepAtEnd = false;
+    // fade out over a few seconds rather than stopping dead
+    final v = volume;
+    for (var i = 1; i <= 20 && playing; i++) {
+      await audio.setVolume(_gain(v * (1 - i / 20)));
+      await Future.delayed(const Duration(milliseconds: 200));
+    }
+    await audio.pause();
+    await audio.setVolume(_gain(volume));
+    notifyListeners();
+  }
+
+  // ---------------------------------------------------------------- blocked artists
+
+  /// Artists you never want autoplay or radio to pick (name and, if known, channel id).
+  List<ArtistRef> get blocked => [
+        for (final a in lib.setting<List>('blockedArtists', const []))
+          if (a is Map) ArtistRef('${a['name']}', a['id'] as String?),
+      ];
+
+  bool isBlocked(Track t) {
+    final b = blocked;
+    if (b.isEmpty) return false;
+    return t.artists.any((a) => b.any((x) => (x.id != null && x.id == a.id) || x.name.toLowerCase() == a.name.toLowerCase()));
+  }
+
+  void block(ArtistRef a, [bool on = true]) {
+    final list = [
+      for (final x in blocked)
+        if (!((x.id != null && x.id == a.id) || x.name.toLowerCase() == a.name.toLowerCase())) {'name': x.name, 'id': x.id},
+      if (on) {'name': a.name, 'id': a.id},
+    ];
+    lib.setSetting('blockedArtists', list);
+    if (on) {
+      // take their songs out of what autoplay already lined up
+      for (var i = queue.length - 1; i > index; i--) {
+        if (autoIds.contains(queue[i].id) && isBlocked(queue[i])) queue.removeAt(i);
+      }
+      _changed();
+    }
+  }
+
   void cycleRepeat() {
     repeat = Repeat.values[(repeat.index + 1) % Repeat.values.length];
     _changed();
@@ -289,6 +364,13 @@ class Player extends ChangeNotifier {
   }
 
   void _onComplete() {
+    if (sleepAtEnd) {
+      sleepAtEnd = false;
+      audio.pause();
+      audio.seek(Duration.zero);
+      notifyListeners();
+      return;
+    }
     if (repeat == Repeat.one) {
       audio.seek(Duration.zero);
       audio.play();
@@ -355,7 +437,7 @@ class Player extends ChangeNotifier {
     try {
       final radio = await ytm.radio(seed.id);
       final have = queue.map((t) => t.id).toSet();
-      final add = radio.where((t) => !have.contains(t.id)).take(25).toList();
+      final add = radio.where((t) => !have.contains(t.id) && !isBlocked(t)).take(25).toList();
       if (current != seed && !force) return 0;
       queue.addAll(add);
       autoIds.addAll(add.map((t) => t.id));

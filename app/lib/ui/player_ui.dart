@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io' show Platform;
 
 import 'dart:ui' as ui;
@@ -167,16 +168,19 @@ class PlayerBar extends StatelessWidget {
                 ),
                 Expanded(
                   flex: 3,
-                  child: Row(mainAxisAlignment: MainAxisAlignment.end, children: [
-                    IconBtn(Icons.lyrics_outlined, size: 18, tooltip: 'Lyrics', onTap: t == null ? null : () => openNowPlaying(context, lyrics: true)),
-                    TabsButton(size: 20, onTap: t == null ? null : () => openNowPlaying(context, tabs: true)),
-                    ValueListenableBuilder(
-                      valueListenable: queueOpen,
-                      builder: (_, open, _) => IconBtn(Icons.queue_music_rounded, size: 20, active: open, dot: open, tooltip: 'Queue', onTap: () => queueOpen.value = !queueOpen.value),
-                    ),
-                    const _Volume(),
-                    IconBtn(Icons.open_in_full_rounded, size: 18, tooltip: 'Full screen', onTap: t == null ? null : () => openNowPlaying(context)),
-                  ]),
+                  // the volume slider only when there's room for it, so nothing overlaps the controls
+                  child: LayoutBuilder(
+                    builder: (context, box) => Row(mainAxisAlignment: MainAxisAlignment.end, children: [
+                      IconBtn(Icons.lyrics_outlined, size: 18, tooltip: 'Lyrics', onTap: t == null ? null : () => openNowPlaying(context, lyrics: true)),
+                      TabsButton(size: 20, onTap: t == null ? null : () => openNowPlaying(context, tabs: true)),
+                      ValueListenableBuilder(
+                        valueListenable: queueOpen,
+                        builder: (_, open, _) => IconBtn(Icons.queue_music_rounded, size: 20, active: open, dot: open, tooltip: 'Queue', onTap: () => queueOpen.value = !queueOpen.value),
+                      ),
+                      _Volume(slider: box.maxWidth >= 340),
+                      IconBtn(Icons.open_in_full_rounded, size: 18, tooltip: 'Full screen', onTap: t == null ? null : () => openNowPlaying(context)),
+                    ]),
+                  ),
                 ),
               ]),
             );
@@ -186,7 +190,10 @@ class PlayerBar extends StatelessWidget {
 }
 
 class _Volume extends StatefulWidget {
-  const _Volume();
+  const _Volume({this.slider = true});
+
+  /// Without the slider (tight spaces): the icon mutes, the wheel changes volume.
+  final bool slider;
   @override
   State<_Volume> createState() => _VolumeState();
 }
@@ -224,10 +231,11 @@ class _VolumeState extends State<_Volume> {
           IconBtn(
             v == 0 ? Icons.volume_off_rounded : (v < .5 ? Icons.volume_down_rounded : Icons.volume_up_rounded),
             size: 20,
-            tooltip: v == 0 ? 'Unmute' : 'Mute ($pct)',
+            tooltip: v == 0 ? 'Unmute' : (widget.slider ? 'Mute ($pct)' : 'Volume $pct: click to mute, scroll to change'),
             onTap: _toggleMute,
           ),
-          SizedBox(
+          if (widget.slider)
+            SizedBox(
             width: 128,
             child: Tooltip(
               message: 'Volume $pct',
@@ -377,12 +385,13 @@ class _NowPlayingState extends State<NowPlaying> {
             const SizedBox(height: 2),
             Text(p.contextTitle ?? (p.autoIds.contains(t.id) ? 'Autoplay' : 'Your queue'),
                 maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13.5)),
+            const SleepLabel(),
           ]),
         ),
       ),
       Builder(builder: (bc) => IconBtn(Icons.more_horiz_rounded, size: 26, color: C.text, tooltip: 'More', onTap: () {
             final box = bc.findRenderObject() as RenderBox?;
-            showTrackMenu(context, t, position: box?.localToGlobal(box.size.bottomLeft(Offset.zero)));
+            showTrackMenu(context, t, position: box?.localToGlobal(box.size.bottomLeft(Offset.zero)), sleep: true);
           })),
     ]);
   }
@@ -401,10 +410,13 @@ class _NowPlayingState extends State<NowPlaying> {
         LikeButton(t, size: 28),
       ]);
 
-  Widget _bottomActions(Track t, {bool volume = false}) {
+  /// Under the controls on phones: download on the left, the panels on the right.
+  Widget _bottomActions(Track t, {bool volume = false, bool slider = true}) =>
+      Row(children: [_download(t), const Spacer(), ..._panels(volume: volume, slider: slider)]);
+
+  Widget _download(Track t) {
     final d = App.lib.download(t.id);
-    return Row(children: [
-      IconBtn(
+    return IconBtn(
         d?.status == DlStatus.done ? Icons.download_done_rounded : Icons.download_rounded,
         size: 24,
         active: d?.status == DlStatus.done,
@@ -418,17 +430,38 @@ class _NowPlayingState extends State<NowPlaying> {
             Nav.toast('Download removed');
           }
         },
-      ),
-      const Spacer(),
+      );
+  }
+
+  List<Widget> _panels({bool volume = false, bool slider = true}) => [
       IconBtn(Icons.lyrics_outlined, size: 24, active: _panel == 'lyrics', dot: _panel == 'lyrics', tooltip: 'Lyrics', onTap: () => setState(() => _panel = _panel == 'lyrics' ? 'art' : 'lyrics')),
       const SizedBox(width: 8),
       TabsButton(size: 24, active: _panel == 'tabs', onTap: () => setState(() => _panel = _panel == 'tabs' ? 'art' : 'tabs')),
       const SizedBox(width: 8),
       IconBtn(Icons.queue_music_rounded, size: 24, active: _panel == 'queue', dot: _panel == 'queue', tooltip: 'Queue', onTap: () => setState(() => _panel = _panel == 'queue' ? 'art' : 'queue')),
       // computers have no volume buttons on the side
-      if (volume && !Platform.isAndroid) ...[const SizedBox(width: 8), const _Volume()],
-    ]);
-  }
+      if (volume && !Platform.isAndroid) ...[const SizedBox(width: 8), _Volume(slider: slider)],
+    ];
+
+  /// Big screens: the controls in the middle, the other buttons either side of them,
+  /// or on a row of their own when the sides are too narrow.
+  Widget _transport(Track t) => LayoutBuilder(builder: (c, box) {
+        const controls = 400.0; // the play controls' width, about
+        final side = (box.maxWidth - controls) / 2;
+        if (side < 200) {
+          return Column(children: [const Controls(big: true), const SizedBox(height: 8), _bottomActions(t, volume: true)]);
+        }
+        return Row(children: [
+          Expanded(child: Align(alignment: Alignment.centerLeft, child: _download(t))),
+          const Controls(big: true),
+          Expanded(
+            child: Align(
+              alignment: Alignment.centerRight,
+              child: Row(mainAxisSize: MainAxisSize.min, children: _panels(volume: true, slider: side >= 330)),
+            ),
+          ),
+        ]);
+      });
 
   Widget _narrow(BuildContext context, Track t) {
     final stage = switch (_panel) {
@@ -462,7 +495,7 @@ class _NowPlayingState extends State<NowPlaying> {
         const SizedBox(height: 4),
         const Controls(big: true),
         const SizedBox(height: 12),
-        Padding(padding: const EdgeInsets.symmetric(horizontal: 4), child: _bottomActions(t)),
+        Padding(padding: const EdgeInsets.symmetric(horizontal: 4), child: _bottomActions(t, volume: true, slider: false)),
       ]),
     );
   }
@@ -500,10 +533,7 @@ class _NowPlayingState extends State<NowPlaying> {
             const SizedBox(height: 8),
             const SeekBar(),
             const SizedBox(height: 4),
-            Stack(alignment: Alignment.center, children: [
-              const Controls(big: true),
-              Positioned(left: 0, right: 0, child: _bottomActions(t, volume: true)),
-            ]),
+            _transport(t),
           ]),
         ),
       ]),
@@ -602,7 +632,11 @@ class QueueView extends StatelessWidget {
               head('Next in queue', trailing: TextButton(onPressed: p.clearUpNext, child: const Text('Clear queue', style: TextStyle(color: C.sub, fontWeight: FontWeight.w700)))),
               for (final i in user) row(i),
             ],
-            if (ctx.isNotEmpty) ...[head('Next from: ${p.contextTitle ?? 'your queue'}'), for (final i in ctx.take(100)) row(i)],
+            if (ctx.isNotEmpty) ...[
+              head('Next from: ${p.contextTitle ?? 'your queue'}',
+                  trailing: ctx.length < 2 ? null : IconBtn(Icons.shuffle_rounded, size: 20, tooltip: 'Shuffle these again', onTap: p.reshuffle)),
+              for (final i in ctx.take(100)) row(i),
+            ],
             head('Autoplay', trailing: Switch(value: p.autoplay, onChanged: (v) => p.autoplay = v)),
             if (p.autoplay && auto.isNotEmpty) ...[
               const Padding(padding: EdgeInsets.only(left: 4, bottom: 6), child: Text('Similar songs will keep playing', style: subtle)),
@@ -612,4 +646,61 @@ class QueueView extends StatelessWidget {
           ]);
         },
       );
+}
+
+/// "Stops in 23 min" while the sleep timer runs.
+class SleepLabel extends StatefulWidget {
+  const SleepLabel({super.key});
+  @override
+  State<SleepLabel> createState() => _SleepLabelState();
+}
+
+class _SleepLabelState extends State<SleepLabel> {
+  Timer? _tick;
+
+  @override
+  void initState() {
+    super.initState();
+    _tick = Timer.periodic(const Duration(seconds: 15), (_) => setState(() {}));
+  }
+
+  @override
+  void dispose() {
+    _tick?.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => ListenableBuilder(
+        listenable: App.player,
+        builder: (_, _) {
+          final p = App.player;
+          if (!p.sleeping) return const SizedBox.shrink();
+          final left = p.sleepAt?.difference(DateTime.now());
+          final text = p.sleepAtEnd ? 'Stops after this song' : 'Stops in ${left!.inMinutes < 1 ? 'under a minute' : '${(left.inSeconds / 60).ceil()} min'}';
+          return Padding(
+            padding: const EdgeInsets.only(top: 2),
+            child: Row(mainAxisSize: MainAxisSize.min, children: [
+              const Icon(Icons.bedtime_outlined, size: 13, color: C.sub),
+              const SizedBox(width: 4),
+              Text(text, style: subtle.copyWith(fontSize: 12)),
+            ]),
+          );
+        },
+      );
+}
+
+/// Pick when to stop playing.
+Future<void> showSleepTimer(BuildContext context) {
+  final p = App.player;
+  void set(Duration? d, {bool end = false}) {
+    p.setSleep(d, endOfSong: end);
+    Nav.toast(d == null && !end ? 'Sleep timer off' : (end ? 'Stopping after this song' : 'Stopping in ${d!.inMinutes} minutes'));
+  }
+
+  return showActions(context, header: const Padding(padding: EdgeInsets.fromLTRB(16, 4, 16, 4), child: Text('Sleep timer', style: titleM)), actions: [
+    for (final m in const [5, 15, 30, 45, 60, 90]) MenuAction(Icons.bedtime_outlined, m < 60 ? '$m minutes' : (m == 60 ? '1 hour' : '1½ hours'), () => set(Duration(minutes: m))),
+    MenuAction(Icons.music_off_outlined, 'End of this song', () => set(null, end: true)),
+    if (p.sleeping) MenuAction(Icons.close_rounded, 'Turn off', () => set(null)),
+  ]);
 }

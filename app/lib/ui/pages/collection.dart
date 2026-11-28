@@ -3,7 +3,9 @@ import 'package:material_ui/material_ui.dart';
 import '../../core/app.dart';
 import '../../core/library.dart';
 import '../../models.dart';
+import '../../core/share.dart';
 import '../nav.dart';
+import '../share_ui.dart';
 import '../theme.dart';
 import '../widgets.dart';
 import 'common.dart';
@@ -101,6 +103,7 @@ class _Remote extends StatelessWidget {
                 final l = App.lib.createPlaylist(p.title, p.tracks);
                 Nav.toast('Created “${l.name}”');
               }),
+              if (p.tracks.isNotEmpty) MenuAction(Icons.ios_share_rounded, 'Share', () => sharePlaylist(context, SharedPlaylist(p.title, p.tracks, description: p.description ?? ''))),
             ]),
           ),
         ),
@@ -150,6 +153,7 @@ class _Local extends StatelessWidget {
                 App.player.addToQueue(tracks);
                 Nav.toast('Added to queue');
               }),
+            if (tracks.isNotEmpty) MenuAction(Icons.ios_share_rounded, 'Share', () => sharePlaylist(context, SharedPlaylist(p.name, tracks, description: p.description))),
             MenuAction(Icons.delete_outline_rounded, 'Delete playlist', () async {
               if (await confirm(context, title: 'Delete “${p.name}”?', text: 'This can’t be undone.')) {
                 lib.deletePlaylist(p.id);
@@ -184,6 +188,7 @@ class _Local extends StatelessWidget {
                 number: i + 1,
                 showAlbum: true,
                 playlistId: p.id,
+                siblings: tracks,
                 onPlay: () => App.player.playList(tracks, start: i, shuffled: false, context: p.name, route: route),
               ),
             ),
@@ -209,7 +214,22 @@ class _Liked extends StatelessWidget {
           meta: Text(_count(tracks), style: subtle.copyWith(fontSize: 14)),
         ),
       ),
-      SliverToBoxAdapter(child: CollectionActions(tracks: tracks, context_: 'Liked Songs', route: 'liked')),
+      SliverToBoxAdapter(
+        child: CollectionActions(
+          tracks: tracks,
+          context_: 'Liked Songs',
+          route: 'liked',
+          onMore: tracks.isEmpty
+              ? null
+              : (pos) => showActions(context, position: pos, actions: [
+                    MenuAction(Icons.queue_music_rounded, 'Add to queue', () {
+                      App.player.addToQueue(tracks);
+                      Nav.toast('Added to queue');
+                    }),
+                    MenuAction(Icons.ios_share_rounded, 'Share as a playlist', () => sharePlaylist(context, SharedPlaylist('Liked Songs', tracks))),
+                  ]),
+        ),
+      ),
       if (tracks.isEmpty)
         const SliverToBoxAdapter(child: Message(icon: Icons.favorite_border_rounded, title: 'Songs you like will appear here', text: 'Save songs by tapping the heart.')),
       TrackSliver(tracks: tracks, context_: 'Liked Songs', route: 'liked'),
@@ -261,6 +281,7 @@ class _Downloads extends StatelessWidget {
             return TrackTile(
               track: t,
               showAlbum: true,
+              siblings: tracks,
               onPlay: () {
                 if (!lib.isDownloaded(t.id)) return;
                 App.player.playList(done, start: done.indexOf(t), shuffled: false, context: 'Downloads', route: 'downloads');

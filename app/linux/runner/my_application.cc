@@ -7,6 +7,9 @@
 struct _MyApplication {
   GtkApplication parent_instance;
   char** dart_entrypoint_arguments;
+  // Links (v3ai-music://, share links) waiting for Dart to ask for them.
+  GPtrArray* pending_links;
+  FlMethodChannel* links_channel;
 };
 
 G_DEFINE_TYPE(MyApplication, my_application, GTK_TYPE_APPLICATION)
@@ -27,6 +30,27 @@ static void set_window_icon(GtkWindow* window) {
   if (!gtk_window_set_icon_from_file(window, path, &error)) {
     g_warning("window icon: %s", error->message);
   }
+}
+
+// Dart asks for the links that arrived ("incoming"); we tell it when more do.
+static void links_call_cb(FlMethodChannel* channel, FlMethodCall* call, gpointer user_data) {
+  MyApplication* self = MY_APPLICATION(user_data);
+  g_autoptr(FlMethodResponse) response = nullptr;
+  if (g_strcmp0(fl_method_call_get_name(call), "incoming") == 0) {
+    g_autoptr(FlValue) list = fl_value_new_list();
+    for (guint i = 0; i < self->pending_links->len; i++) {
+      fl_value_append_take(list, fl_value_new_string(static_cast<const gchar*>(g_ptr_array_index(self->pending_links, i))));
+    }
+    g_ptr_array_set_size(self->pending_links, 0);
+    response = FL_METHOD_RESPONSE(fl_method_success_response_new(list));
+  } else {
+    response = FL_METHOD_RESPONSE(fl_method_not_implemented_response_new());
+  }
+  fl_method_call_respond(call, response, nullptr);
+}
+
+static gboolean is_link(const gchar* arg) {
+  return g_str_has_prefix(arg, "v3ai-music:") || g_str_has_prefix(arg, "https://") || g_str_has_prefix(arg, "http://");
 }
 
 // Implements GApplication::activate.
@@ -87,6 +111,11 @@ static void my_application_activate(GApplication* application) {
 
   fl_register_plugins(FL_PLUGIN_REGISTRY(view));
 
+  g_autoptr(FlStandardMethodCodec) codec = fl_standard_method_codec_new();
+  self->links_channel = fl_method_channel_new(
+      fl_engine_get_binary_messenger(fl_view_get_engine(view)), "music/links", FL_METHOD_CODEC(codec));
+  fl_method_channel_set_method_call_handler(self->links_channel, links_call_cb, self, nullptr);
+
   gtk_widget_grab_focus(GTK_WIDGET(view));
 }
 
@@ -111,10 +140,30 @@ static gboolean my_application_local_command_line(GApplication* application,
     return TRUE;
   }
 
-  g_application_activate(application);
+  // A link goes to the copy that's already running, if there is one (as an "open").
+  gchar** args = self->dart_entrypoint_arguments;
+  if (args != nullptr && args[0] != nullptr && is_link(args[0])) {
+    GFile* files[1] = {g_file_new_for_uri(args[0])};
+    g_application_open(application, files, 1, "");
+    g_object_unref(files[0]);
+  } else {
+    g_application_activate(application);
+  }
   *exit_status = 0;
 
   return TRUE;
+}
+
+// Implements GApplication::open: a link, from this launch or a later one.
+static void my_application_open(GApplication* application, GFile** files, gint n_files, const gchar* hint) {
+  MyApplication* self = MY_APPLICATION(application);
+  my_application_activate(application);
+  for (gint i = 0; i < n_files; i++) {
+    g_ptr_array_add(self->pending_links, g_file_get_uri(files[i]));
+  }
+  if (self->links_channel != nullptr) {
+    fl_method_channel_invoke_method(self->links_channel, "incoming", nullptr, nullptr, nullptr, nullptr);
+  }
 }
 
 // Implements GApplication::startup.
@@ -139,11 +188,14 @@ static void my_application_shutdown(GApplication* application) {
 static void my_application_dispose(GObject* object) {
   MyApplication* self = MY_APPLICATION(object);
   g_clear_pointer(&self->dart_entrypoint_arguments, g_strfreev);
+  g_clear_pointer(&self->pending_links, g_ptr_array_unref);
+  g_clear_object(&self->links_channel);
   G_OBJECT_CLASS(my_application_parent_class)->dispose(object);
 }
 
 static void my_application_class_init(MyApplicationClass* klass) {
   G_APPLICATION_CLASS(klass)->activate = my_application_activate;
+  G_APPLICATION_CLASS(klass)->open = my_application_open;
   G_APPLICATION_CLASS(klass)->local_command_line =
       my_application_local_command_line;
   G_APPLICATION_CLASS(klass)->startup = my_application_startup;
@@ -151,7 +203,9 @@ static void my_application_class_init(MyApplicationClass* klass) {
   G_OBJECT_CLASS(klass)->dispose = my_application_dispose;
 }
 
-static void my_application_init(MyApplication* self) {}
+static void my_application_init(MyApplication* self) {
+  self->pending_links = g_ptr_array_new_with_free_func(g_free);
+}
 
 MyApplication* my_application_new() {
   // Set the program name to the application ID, which helps various systems
@@ -162,5 +216,5 @@ MyApplication* my_application_new() {
 
   return MY_APPLICATION(g_object_new(my_application_get_type(),
                                      "application-id", APPLICATION_ID, "flags",
-                                     static_cast<GApplicationFlags>(0), nullptr));
+                                     G_APPLICATION_HANDLES_OPEN, nullptr));
 }

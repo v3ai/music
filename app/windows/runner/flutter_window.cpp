@@ -25,6 +25,22 @@ bool FlutterWindow::OnCreate() {
     return false;
   }
   RegisterPlugins(flutter_controller_->engine());
+
+  links_ = std::make_unique<flutter::MethodChannel<flutter::EncodableValue>>(
+      flutter_controller_->engine()->messenger(), "music/links",
+      &flutter::StandardMethodCodec::GetInstance());
+  links_->SetMethodCallHandler(
+      [this](const flutter::MethodCall<flutter::EncodableValue>& call,
+             std::unique_ptr<flutter::MethodResult<flutter::EncodableValue>> result) {
+        if (call.method_name() != "incoming") {
+          result->NotImplemented();
+          return;
+        }
+        flutter::EncodableList list;
+        for (const auto& l : pending_links_) list.push_back(flutter::EncodableValue(l));
+        pending_links_.clear();
+        result->Success(flutter::EncodableValue(list));
+      });
   SetChildContent(flutter_controller_->view()->GetNativeWindow());
 
   flutter_controller_->engine()->SetNextFrameCallback([&]() {
@@ -40,6 +56,7 @@ bool FlutterWindow::OnCreate() {
 }
 
 void FlutterWindow::OnDestroy() {
+  links_ = nullptr;
   if (flutter_controller_) {
     flutter_controller_ = nullptr;
   }
@@ -52,6 +69,14 @@ FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
                               WPARAM const wparam,
                               LPARAM const lparam) noexcept {
   // Give Flutter, including plugins, an opportunity to handle window messages.
+  if (message == WM_COPYDATA) {
+    auto* cds = reinterpret_cast<COPYDATASTRUCT*>(lparam);
+    if (cds != nullptr && cds->dwData == kLinkMessage && cds->lpData != nullptr) {
+      pending_links_.emplace_back(static_cast<const char*>(cds->lpData), cds->cbData);
+      if (links_) links_->InvokeMethod("incoming", nullptr);
+      return TRUE;
+    }
+  }
   if (flutter_controller_) {
     std::optional<LRESULT> result =
         flutter_controller_->HandleTopLevelWindowProc(hwnd, message, wparam,

@@ -31,6 +31,16 @@ int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
   if (single != nullptr && ::GetLastError() == ERROR_ALREADY_EXISTS) {
     HWND existing = ::FindWindowW(L"FLUTTER_RUNNER_WIN32_WINDOW", L"music");
     if (existing != nullptr) {
+      // opened from a link: hand it to the running copy
+      std::vector<std::string> args = GetCommandLineArguments();
+      if (!args.empty()) {
+        COPYDATASTRUCT cds = {};
+        cds.dwData = kLinkMessage;
+        cds.cbData = static_cast<DWORD>(args[0].size());
+        cds.lpData = const_cast<char*>(args[0].data());
+        DWORD_PTR ignored = 0;
+        ::SendMessageTimeoutW(existing, WM_COPYDATA, 0, reinterpret_cast<LPARAM>(&cds), SMTO_ABORTIFHUNG, 3000, &ignored);
+      }
       if (::IsIconic(existing)) ::ShowWindow(existing, SW_RESTORE);
       ::SetForegroundWindow(existing);
     }

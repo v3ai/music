@@ -3,8 +3,12 @@
 
 #include <flutter/dart_project.h>
 #include <flutter/flutter_view_controller.h>
+#include <flutter/method_channel.h>
+#include <flutter/standard_method_codec.h>
 
 #include <memory>
+#include <string>
+#include <vector>
 
 #include "win32_window.h"
 
@@ -28,6 +32,13 @@ class FlutterWindow : public Win32Window {
 
   // The Flutter instance hosted by this window.
   std::unique_ptr<flutter::FlutterViewController> flutter_controller_;
+
+  // Links another launch passed us (WM_COPYDATA), until Dart asks for them.
+  std::unique_ptr<flutter::MethodChannel<flutter::EncodableValue>> links_;
+  std::vector<std::string> pending_links_;
 };
+
+// WM_COPYDATA tag for a link sent from a second launch to the running window.
+constexpr ULONG_PTR kLinkMessage = 0x6D75736B;
 
 #endif  // RUNNER_FLUTTER_WINDOW_H_

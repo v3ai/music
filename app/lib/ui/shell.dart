@@ -1,14 +1,20 @@
 import 'dart:async';
+import 'dart:io';
+import 'dart:ui' show AppExitType;
 
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../core/app.dart';
+import '../core/incoming.dart';
+import '../core/share.dart';
 import 'nav.dart';
 import 'pages/home.dart';
 import 'pages/library.dart';
 import 'pages/search.dart';
 import 'player_ui.dart';
+import 'selection.dart';
+import 'share_ui.dart';
 import 'theme.dart';
 import 'widgets.dart';
 
@@ -29,6 +35,13 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
     WidgetsBinding.instance.addObserver(this);
     _errs = App.player.errors.listen(Nav.toast);
     HardwareKeyboard.instance.addHandler(_onKey);
+    WidgetsBinding.instance.addPostFrameCallback((_) => Incoming.listen(_incoming));
+  }
+
+  // A shared playlist (link or file) opened with the app.
+  void _incoming(String text) {
+    if (!mounted || !SharedPlaylist.looksImportable(text)) return;
+    openShared(context, text);
   }
 
   @override
@@ -65,7 +78,18 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
       p.toggle();
       return true;
     }
+    // Cmd+W on a Mac, Ctrl+Q / Ctrl+W on Linux: close, like the window's close button
+    final quitKey = (Platform.isMacOS && hk.isMetaPressed && k == LogicalKeyboardKey.keyW) ||
+        (Platform.isLinux && hk.isControlPressed && (k == LogicalKeyboardKey.keyQ || k == LogicalKeyboardKey.keyW));
+    if (quitKey && e is KeyDownEvent) {
+      App.lib.save().whenComplete(() => ServicesBinding.instance.exitApplication(AppExitType.required));
+      return true;
+    }
     if (_typing()) return false;
+    // shortcuts with Cmd / Ctrl / Alt belong to the system (Cmd+Q quits on a Mac),
+    // except the arrows below
+    final arrow = k == LogicalKeyboardKey.arrowLeft || k == LogicalKeyboardKey.arrowRight || k == LogicalKeyboardKey.arrowUp || k == LogicalKeyboardKey.arrowDown;
+    if ((hk.isMetaPressed || hk.isControlPressed || hk.isAltPressed) && !arrow) return false;
     if (e is KeyRepeatEvent && k != LogicalKeyboardKey.arrowLeft && k != LogicalKeyboardKey.arrowRight && k != LogicalKeyboardKey.arrowUp && k != LogicalKeyboardKey.arrowDown) return false;
     if (k == LogicalKeyboardKey.space) {
       p.toggle();
@@ -97,7 +121,11 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
     } else if (k == LogicalKeyboardKey.keyT && p.current != null) {
       openNowPlaying(context, tabs: true);
     } else if (k == LogicalKeyboardKey.escape) {
-      Nav.rootKey.currentState?.maybePop();
+      if (selection.active) {
+        selection.clear();
+      } else {
+        Nav.rootKey.currentState?.maybePop();
+      }
     } else {
       return false;
     }
@@ -107,7 +135,7 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
   Widget _content() => Navigator(
         key: Nav.key,
         onGenerateRoute: (s) => PageRouteBuilder(pageBuilder: (_, _, _) => const HomePage(), settings: const RouteSettings(name: 'home'), transitionDuration: Duration.zero),
-        observers: [_TabObserver()],
+        observers: [_TabObserver(), SelectionObserver()],
       );
 
   @override
@@ -175,6 +203,7 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
               ]),
             ),
           ),
+          const SelectionBar(),
           const PlayerBar(),
         ]),
       );
@@ -183,6 +212,7 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
         backgroundColor: C.bg,
         body: Column(children: [
           Expanded(child: _content()),
+          const SelectionBar(),
           const MiniPlayer(),
         ]),
         bottomNavigationBar: ValueListenableBuilder(
@@ -296,7 +326,7 @@ class _Sidebar extends StatelessWidget {
                       ),
                     ),
                     IconBtn(Icons.settings_outlined, size: 20, tooltip: 'Settings', onTap: Nav.settings),
-                    IconBtn(Icons.add_rounded, size: 22, tooltip: 'Create playlist', onTap: () => createPlaylistFlow(context)),
+                    Builder(builder: (b) => IconBtn(Icons.add_rounded, size: 22, tooltip: 'Create or import a playlist', onTap: () => newPlaylistMenu(b))),
                   ]),
                 ),
                 const Expanded(child: _SideLibrary()),

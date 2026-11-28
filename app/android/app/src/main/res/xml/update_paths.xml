@@ -2,4 +2,6 @@
 <!-- updates are downloaded to the app's support folder (getApplicationSupportDirectory) -->
 <paths>
     <files-path name="updates" path="updates/"/>
+    <!-- playlist files being shared -->
+    <files-path name="share" path="share/"/>
 </paths>

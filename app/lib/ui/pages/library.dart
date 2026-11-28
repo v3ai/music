@@ -4,6 +4,7 @@ import '../../core/app.dart';
 import '../../core/library.dart';
 import '../../models.dart';
 import '../nav.dart';
+import '../share_ui.dart';
 import '../theme.dart';
 import '../widgets.dart';
 
@@ -27,7 +28,9 @@ class _LibraryPageState extends State<LibraryPage> {
           padding: EdgeInsets.fromLTRB(pad, wide ? 20 : 12, 8, 8),
           child: Row(children: [
             const Expanded(child: Text('Your Library', style: titleXL)),
-            IconBtn(Icons.add_rounded, size: 28, tooltip: 'Create playlist', onTap: () => createPlaylistFlow(context)),
+            Builder(
+              builder: (b) => IconBtn(Icons.add_rounded, size: 28, tooltip: 'Create or import a playlist', onTap: () => newPlaylistMenu(b)),
+            ),
             IconBtn(Icons.settings_outlined, tooltip: 'Settings', onTap: Nav.settings),
           ]),
         ),
@@ -47,6 +50,16 @@ class _LibraryPageState extends State<LibraryPage> {
       Expanded(child: Watch(player: false, builder: (_) => LibraryList(filter: _filter, padding: EdgeInsets.symmetric(horizontal: pad - 8)))),
     ]);
   }
+}
+
+/// "+": make a playlist, or bring one in from a link or file.
+void newPlaylistMenu(BuildContext context) {
+  final box = context.findRenderObject() as RenderBox?;
+  final pos = box?.localToGlobal(box.size.bottomLeft(Offset.zero));
+  showActions(context, position: pos, actions: [
+    MenuAction(Icons.add_rounded, 'Create playlist', () => createPlaylistFlow(context)),
+    MenuAction(Icons.file_download_outlined, 'Import playlist', () => importPlaylist(context)),
+  ]);
 }
 
 Future<void> createPlaylistFlow(BuildContext context) async {

@@ -163,7 +163,16 @@ class Library extends ChangeNotifier {
       ...?(playerState?['queue'] as List?)?.map((t) => t['id'] as String),
     };
     tracks.removeWhere((k, _) => !used.contains(k));
-    final j = {
+    final j = _toJson();
+    try {
+      await dir.create(recursive: true);
+      final tmp = File('${_file.path}.tmp');
+      await tmp.writeAsString(jsonEncode(j), flush: true);
+      await tmp.rename(_file.path);
+    } catch (_) {}
+  }
+
+  Map<String, dynamic> _toJson() => {
       'version': 1,
       'tracks': {for (final t in tracks.values) t.id: t.toJson()},
       'liked': liked,
@@ -176,12 +185,84 @@ class Library extends ChangeNotifier {
       'settings': settings,
       'player': playerState,
     };
-    try {
-      await dir.create(recursive: true);
-      final tmp = File('${_file.path}.tmp');
-      await tmp.writeAsString(jsonEncode(j), flush: true);
-      await tmp.rename(_file.path);
-    } catch (_) {}
+
+  // ---------- backup
+
+  /// Everything worth keeping, as a file to save somewhere else.
+  String backup() {
+    final j = _toJson();
+    j.remove('downloads'); // files on this device; listed below to get again
+    j.remove('player');
+    return const JsonEncoder.withIndent(' ').convert({
+      'format': 'music-backup',
+      'version': 1,
+      'exported': DateTime.now().toIso8601String(),
+      'downloaded': [for (final e in downloads.entries) if (e.value.status == DlStatus.done) e.key],
+      'library': j,
+    });
+  }
+
+  /// Adds a backup to this library (nothing here is removed). Returns what was added,
+  /// and the songs that were downloaded on the old device.
+  ({int playlists, int liked, int saved, List<Track> downloaded}) restore(String text) {
+    final root = jsonDecode(text);
+    if (root is! Map || root['format'] != 'music-backup' || root['library'] is! Map) throw const FormatException('not a backup');
+    final j = Map<String, dynamic>.from(root['library']);
+    final theirs = <String, Track>{};
+    for (final t in (j['tracks'] as Map? ?? const {}).values) {
+      final tr = Track.fromJson(Map<String, dynamic>.from(t));
+      theirs[tr.id] = tr;
+    }
+    for (final t in theirs.values) {
+      tracks.putIfAbsent(t.id, () => t);
+    }
+    var nLiked = 0;
+    for (final id in List<String>.from(j['liked'] ?? const [])) {
+      if (!liked.contains(id) && tracks.containsKey(id)) {
+        liked.add(id);
+        nLiked++;
+      }
+    }
+    var nPlaylists = 0;
+    for (final p in (j['playlists'] as List? ?? const [])) {
+      final b = LocalPlaylist.fromJson(Map<String, dynamic>.from(p));
+      final mine = playlist(b.id);
+      if (mine == null) {
+        playlists.add(b);
+        nPlaylists++;
+      } else if (b.updated > mine.updated) {
+        mine
+          ..name = b.name
+          ..description = b.description
+          ..updated = b.updated;
+        mine.trackIds
+          ..clear()
+          ..addAll(b.trackIds);
+        nPlaylists++;
+      }
+    }
+    var nSaved = 0;
+    for (final x in (j['saved'] as List? ?? const [])) {
+      final si = SavedItem.fromJson(Map<String, dynamic>.from(x));
+      if (si != null && !isSaved(si.kind, si.item.id)) {
+        saved.add(si);
+        nSaved++;
+      }
+    }
+    final seen = {for (final h in history) h.$1};
+    for (final h in (j['history'] as List? ?? const [])) {
+      if (h is List && h.length == 2 && !seen.contains(h[0]) && tracks.containsKey(h[0])) history.add((h[0] as String, h[1] as int));
+    }
+    history.sort((a, b) => b.$2.compareTo(a.$2));
+    if (history.length > 300) history.removeRange(300, history.length);
+    for (final q in List<String>.from(j['recentSearches'] ?? const [])) {
+      if (!recentSearches.contains(q) && recentSearches.length < 20) recentSearches.add(q);
+    }
+    final s = Map<String, dynamic>.from(j['settings'] ?? const {})..remove('volume');
+    settings.addAll(s);
+    _changed();
+    final dl = [for (final id in List<String>.from(root['downloaded'] ?? const [])) if (tracks[id] != null && !isDownloaded(id)) tracks[id]!];
+    return (playlists: nPlaylists, liked: nLiked, saved: nSaved, downloaded: dl);
   }
 
   void remember(Iterable<Track> ts) {

@@ -44,6 +44,8 @@ class NetArt extends ImageProvider<NetArt> {
     Uint8List? bytes;
     if (await f.exists()) {
       bytes = await f.readAsBytes();
+      // recently seen pictures are the last to go when the cache is trimmed
+      f.setLastModified(DateTime.now()).catchError((_) {});
     } else {
       bytes = await _fetch(url);
       // 16:9 video frames: not every video has the HD frame
@@ -52,6 +54,7 @@ class NetArt extends ImageProvider<NetArt> {
       try {
         await dir.create(recursive: true);
         await f.writeAsBytes(bytes, flush: false);
+        if (++_written % 200 == 0) trim().ignore();
       } catch (_) {}
     }
     return decode(await ui.ImmutableBuffer.fromUint8List(bytes));
@@ -89,6 +92,40 @@ class NetArt extends ImageProvider<NetArt> {
       }
     } catch (_) {}
     return n;
+  }
+
+  /// Most the cache may use, in bytes (Settings › Storage).
+  static int limit = 300 << 20;
+  static int _written = 0;
+  static bool _trimming = false;
+
+  /// Delete the least recently seen pictures until the cache is well under [limit].
+  static Future<void> trim() async {
+    if (_trimming) return;
+    _trimming = true;
+    try {
+      final files = <(File, int, DateTime)>[];
+      var total = 0;
+      await for (final e in dir.list()) {
+        if (e is! File) continue;
+        final st = await e.stat();
+        files.add((e, st.size, st.modified));
+        total += st.size;
+      }
+      if (total <= limit) return;
+      files.sort((a, b) => a.$3.compareTo(b.$3));
+      final target = limit * .8;
+      for (final (f, size, _) in files) {
+        if (total <= target) break;
+        try {
+          await f.delete();
+          total -= size;
+        } catch (_) {}
+      }
+    } catch (_) {
+    } finally {
+      _trimming = false;
+    }
   }
 
   static Future<void> clear() async {

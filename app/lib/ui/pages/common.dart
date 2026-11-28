@@ -160,6 +160,7 @@ class TrackSliver extends StatelessWidget {
           showAlbum: album,
           showArtist: artist,
           playlistId: playlistId,
+          siblings: tracks,
           onPlay: () => App.player.playList(tracks, start: i, shuffled: false, context: context_, route: route),
         ),
       ),

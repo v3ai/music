@@ -1,0 +1,135 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark">
+<meta name="theme-color" content="#000000">
+<title>Shared playlist · music</title>
+<meta name="description" content="A playlist shared from music, the ad-free music player.">
+<link rel="icon" href="../icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="../apple-touch-icon.png">
+<style>
+  :root { --bg: #000; --fg: #fff; --sub: #a7a7a7; --line: #262626; --card: #111; }
+  * { box-sizing: border-box; margin: 0; }
+  body { background: var(--bg); color: var(--fg); font: 16px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; -webkit-font-smoothing: antialiased; }
+  main { max-width: 760px; margin: 0 auto; padding: 48px 20px 64px; }
+  .logo-link { color: inherit; text-decoration: none; display: inline-block; }
+  header { display: flex; align-items: center; gap: 12px; color: var(--sub); text-decoration: none; font-weight: 700; }
+  header img { width: 36px; height: 36px; border-radius: 9px; }
+  .kind { color: var(--sub); font-size: 13px; font-weight: 700; text-transform: uppercase; letter-spacing: .08em; margin-top: 40px; }
+  h1 { font-size: 44px; letter-spacing: -.03em; font-weight: 800; margin: 6px 0 6px; line-height: 1.08; overflow-wrap: anywhere; }
+  .meta { color: var(--sub); }
+  .actions { margin: 28px 0 8px; display: flex; flex-wrap: wrap; gap: 12px; }
+  .btn { display: inline-flex; align-items: center; justify-content: center; background: var(--fg); color: #000; text-decoration: none; font-weight: 700; padding: 13px 24px; border-radius: 999px; font-size: 15px; border: 0; cursor: pointer; font-family: inherit; }
+  .btn.ghost { background: transparent; color: var(--fg); box-shadow: inset 0 0 0 1.5px #555; }
+  .btn.ghost:hover { box-shadow: inset 0 0 0 1.5px var(--fg); }
+  .note { color: var(--sub); font-size: 14px; min-height: 1.5em; }
+  ol { list-style: none; padding: 0; margin-top: 28px; border-top: 1px solid var(--line); }
+  li { display: grid; grid-template-columns: 2.2em 1fr auto; gap: 12px; align-items: center; padding: 10px 4px; border-bottom: 1px solid var(--line); }
+  li .n { color: var(--sub); text-align: right; font-variant-numeric: tabular-nums; }
+  li .t { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  li .a { color: var(--sub); font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  li .d { color: var(--sub); font-size: 14px; font-variant-numeric: tabular-nums; }
+  li a { color: inherit; text-decoration: none; display: block; min-width: 0; }
+  li a:hover .t { text-decoration: underline; }
+  .err { margin-top: 40px; color: var(--sub); }
+  footer { margin-top: 48px; color: #6e6e6e; font-size: 13px; }
+  footer a { color: var(--sub); }
+  @media (max-width: 520px) { h1 { font-size: 34px; } .btn { width: 100%; } }
+</style>
+</head>
+<body>
+<main>
+  <a href="../" class="logo-link"><header><img src="../icon-192.png" alt="">music</header></a>
+  <div id="pl" hidden>
+    <div class="kind">Shared playlist</div>
+    <h1 id="name"></h1>
+    <p class="meta" id="meta"></p>
+    <div class="actions">
+      <a class="btn" id="open" href="#">Open in music</a>
+      <a class="btn ghost" id="get" href="../">Get music</a>
+      <button class="btn ghost" id="save" type="button">Save file</button>
+    </div>
+    <p class="note" id="note">Open it in the app to play it or add it to your library. No account needed.</p>
+    <ol id="list"></ol>
+  </div>
+  <p class="err" id="err" hidden>This link is incomplete or damaged. Ask for it again, or for the playlist file.</p>
+  <footer>music is free and ad-free, for Android, Windows, macOS and Linux. <a href="../">Get it here</a>.</footer>
+</main>
+<script>
+(async () => {
+  const $ = (id) => document.getElementById(id);
+  const data = location.hash.slice(1);
+  const fail = () => { $('err').hidden = false; };
+  if (!data) return fail();
+
+  let pl;
+  try {
+    const b64 = data.replace(/-/g, '+').replace(/_/g, '/');
+    const bin = atob(b64 + '='.repeat((4 - b64.length % 4) % 4));
+    const bytes = Uint8Array.from(bin, (c) => c.charCodeAt(0));
+    const stream = new Blob([bytes]).stream().pipeThrough(new DecompressionStream('deflate-raw'));
+    pl = JSON.parse(await new Response(stream).text());
+    if (!Array.isArray(pl.t)) throw 0;
+  } catch (_) { return fail(); }
+
+  const tracks = pl.t.filter((r) => Array.isArray(r) && /^[\w-]{11}$/.test(r[0]));
+  const name = String(pl.n || 'Shared playlist');
+  const fmt = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
+  const total = tracks.reduce((s, r) => s + (+r[3] || 0), 0);
+  document.title = `${name} · music`;
+  $('name').textContent = name;
+  $('meta').textContent = [pl.d, `${tracks.length} song${tracks.length === 1 ? '' : 's'}`,
+    total ? `${Math.floor(total / 3600) ? Math.floor(total / 3600) + ' hr ' : ''}${Math.round(total % 3600 / 60)} min` : ''].filter(Boolean).join(' • ');
+  tracks.forEach((r, i) => {
+    const li = document.createElement('li');
+    const n = document.createElement('span'); n.className = 'n'; n.textContent = i + 1;
+    const a = document.createElement('a'); a.href = `https://music.youtube.com/watch?v=${r[0]}`; a.rel = 'noopener'; a.target = '_blank';
+    const t = document.createElement('div'); t.className = 't'; t.textContent = r[1] || r[0];
+    const ar = document.createElement('div'); ar.className = 'a'; ar.textContent = r[2] || '';
+    a.append(t, ar);
+    const d = document.createElement('span'); d.className = 'd'; d.textContent = +r[3] ? fmt(+r[3]) : '';
+    li.append(n, a, d);
+    $('list').append(li);
+  });
+  $('pl').hidden = false;
+
+  // Open in the app: Android through an intent (falls back to the download page),
+  // computers through the v3ai-music:// link the app registers.
+  const appLink = 'v3ai-music://playlist?d=' + data;
+  const ua = navigator.userAgent;
+  const android = /Android/i.test(ua);
+  $('open').href = android
+    ? 'intent://playlist?d=' + data + '#Intent;scheme=v3ai-music;package=io.github.v3ai.music;S.browser_fallback_url=' + encodeURIComponent(new URL('../', location.href).href) + ';end'
+    : appLink;
+  if (!android) {
+    $('open').addEventListener('click', () => {
+      let left = false;
+      const away = () => { left = true; };
+      window.addEventListener('blur', away, { once: true });
+      $('note').textContent = 'Opening music…';
+      setTimeout(() => {
+        window.removeEventListener('blur', away);
+        $('note').textContent = left ? 'Opened in music.' : 'Couldn’t open it. Is music installed? Get it below, then come back to this link.';
+      }, 2500);
+    });
+  }
+
+  // The same playlist as a file, for music on any device
+  $('save').addEventListener('click', () => {
+    const file = {
+      format: 'music-playlist', version: 1, name,
+      ...(pl.d ? { description: String(pl.d) } : {}),
+      tracks: tracks.map((r) => ({ id: r[0], title: r[1], artists: r[2] ? String(r[2]).split(', ') : [], ...(+r[3] ? { duration: +r[3] } : {}) })),
+    };
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([JSON.stringify(file, null, 2)], { type: 'application/json' }));
+    a.download = (name.replace(/[\\/:*?"<>|]/g, '').trim() || 'playlist') + '.json';
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  });
+})();
+</script>
+</body>
+</html>
