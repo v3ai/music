@@ -107,7 +107,8 @@ class _SettingsPageState extends State<SettingsPage> {
               final d = DateTime.now();
               final name = 'music-backup-${d.year}-${'${d.month}'.padLeft(2, '0')}-${'${d.day}'.padLeft(2, '0')}.json';
               try {
-                if (await saveTextFile(name, lib.backup())) Nav.toast('Backed up to $name');
+                final saved = await saveTextFile(name, lib.backup());
+                if (saved != null) Nav.toast('Backed up to $saved');
               } catch (_) {
                 Nav.toast('Couldn’t save the backup');
               }

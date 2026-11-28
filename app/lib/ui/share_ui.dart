@@ -13,7 +13,7 @@ import 'theme.dart';
 import 'widgets.dart';
 
 const _android = MethodChannel('music/update');
-const _json = XTypeGroup(label: 'Playlist', extensions: ['json'], mimeTypes: ['application/json'], uniformTypeIdentifiers: ['public.json']);
+const _json = XTypeGroup(label: 'JSON', extensions: ['json'], mimeTypes: ['application/json'], uniformTypeIdentifiers: ['public.json']);
 
 ButtonStyle get _primary => FilledButton.styleFrom(backgroundColor: Colors.white, foregroundColor: Colors.black, shape: const StadiumBorder());
 
@@ -101,24 +101,26 @@ Future<void> _saveFile(SharedPlaylist p) async {
       await _android.invokeMethod('share', {'path': f.path, 'mime': 'application/json', 'subject': p.name});
       return;
     }
-    if (await saveTextFile(p.fileName, p.toFile())) Nav.toast('Saved ${p.fileName}');
+    final saved = await saveTextFile(p.fileName, p.toFile());
+    if (saved != null) Nav.toast('Saved $saved');
   } catch (e) {
     Nav.toast('Couldn’t save the file');
   }
 }
 
-/// Ask where to save a file, and save it there. False if the user cancelled.
-Future<bool> saveTextFile(String name, String text) async {
+/// Ask where to save a file, and save it there. Returns the file's name, or null if
+/// the user cancelled.
+Future<String?> saveTextFile(String name, String text) async {
   if (Platform.isAndroid) {
     final f = await _temp(name, text);
-    return await _android.invokeMethod<bool>('saveAs', {'path': f.path, 'name': name, 'mime': 'application/json'}) == true;
+    return await _android.invokeMethod<bool>('saveAs', {'path': f.path, 'name': name, 'mime': 'application/json'}) == true ? name : null;
   }
   final loc = await getSaveLocation(suggestedName: name, acceptedTypeGroups: const [_json]);
-  if (loc == null) return false;
+  if (loc == null) return null;
   var path = loc.path;
   if (!path.toLowerCase().endsWith('.json')) path = '$path.json';
   await File(path).writeAsString(text);
-  return true;
+  return File(path).uri.pathSegments.last;
 }
 
 /// Ask for a .json file and read it. Null if the user cancelled.

@@ -281,8 +281,11 @@ class Player extends ChangeNotifier {
 
   bool get sleeping => sleepAt != null || sleepAtEnd;
 
+  int _sleepGen = 0; // a newer setting (or turning it off) stops a fade that's under way
+
   void setSleep(Duration? after, {bool endOfSong = false}) {
     _sleepTimer?.cancel();
+    _sleepGen++;
     sleepAt = after == null ? null : DateTime.now().add(after);
     sleepAtEnd = endOfSong;
     if (after != null) _sleepTimer = Timer(after, _sleepNow);
@@ -293,12 +296,14 @@ class Player extends ChangeNotifier {
     sleepAt = null;
     sleepAtEnd = false;
     // fade out over a few seconds rather than stopping dead
+    final gen = _sleepGen;
     final v = volume;
     for (var i = 1; i <= 20 && playing; i++) {
       await audio.setVolume(_gain(v * (1 - i / 20)));
       await Future.delayed(const Duration(milliseconds: 200));
+      if (gen != _sleepGen) break;
     }
-    await audio.pause();
+    if (gen == _sleepGen) await audio.pause();
     await audio.setVolume(_gain(volume));
     notifyListeners();
   }
