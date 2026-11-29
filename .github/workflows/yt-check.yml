@@ -2,12 +2,16 @@
 # and streaming code (app/tool/yt_check.dart) on GitHub's servers (Microsoft Azure),
 # a stand-in for a VPS. Run it by hand; `rounds` repeats it to see whether YouTube
 # starts refusing after a while.
+#
+# Each check runs twice: straight from the cloud machine, and through Cloudflare WARP
+# (free; wgcf + wireproxy make it a local proxy, no root needed). yt-dlp, with its
+# different YouTube clients, is tried both ways too, for comparison.
 name: YouTube check from the cloud
 on:
   workflow_dispatch:
     inputs:
-      songs: { description: songs per round, default: '15' }
-      rounds: { description: rounds, default: '3' }
+      songs: { description: songs per round, default: '10' }
+      rounds: { description: rounds, default: '2' }
   push:
     branches: [main]
     paths: ['.github/workflows/yt-check.yml']
@@ -17,23 +21,70 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, ubuntu-24.04-arm]
-    runs-on: ${{ matrix.os }}
+        route: [direct, warp]
+    runs-on: ubuntu-latest
     defaults: { run: { working-directory: app } }
+    env:
+      MUSIC_HTTP_PROXY: ${{ matrix.route == 'warp' && '127.0.0.1:8118' || '' }}
     steps:
       - uses: actions/checkout@v4
+      - name: Cloudflare WARP as a local proxy
+        if: matrix.route == 'warp'
+        working-directory: ${{ runner.temp }}
+        run: |
+          curl -fsSL -o wgcf https://github.com/ViRb3/wgcf/releases/download/v2.3.1/wgcf_2.3.1_linux_amd64
+          chmod +x wgcf
+          ./wgcf register --accept-tos
+          ./wgcf generate
+          curl -fsSL https://github.com/whyvl/wireproxy/releases/download/v1.1.3/wireproxy_linux_amd64.tar.gz | tar xz wireproxy
+          printf 'WGConfig = %s/wgcf-profile.conf\n\n[http]\nBindAddress = 127.0.0.1:8118\n\n[Socks5]\nBindAddress = 127.0.0.1:1080\n' "$PWD" > wireproxy.conf
+          nohup ./wireproxy -c wireproxy.conf > wireproxy.log 2>&1 &
+          for i in $(seq 1 30); do curl -s -m 5 -x http://127.0.0.1:8118 https://ipinfo.io/org && break; sleep 1; done
+          echo
+          curl -s -x http://127.0.0.1:8118 https://www.cloudflare.com/cdn-cgi/trace | grep -E '^(ip|warp|colo)='
+      - run: curl -s ${MUSIC_HTTP_PROXY:+-x http://$MUSIC_HTTP_PROXY} https://ipinfo.io/org; echo
       - uses: subosito/flutter-action@v2
         with: { channel: stable, cache: true }
       - run: flutter pub get
-      - run: curl -s https://ipinfo.io/org; echo
-      - name: Check
+      - name: The app's own code
+        id: app
+        continue-on-error: true
         run: |
           fails=0
-          for r in $(seq 1 "${{ inputs.rounds || 3 }}"); do
+          for r in $(seq 1 "${{ inputs.rounds || 2 }}"); do
             echo "::group::round $r"
-            dart run tool/yt_check.dart "${{ inputs.songs || 15 }}" || fails=$((fails+1))
+            dart run tool/yt_check.dart "${{ inputs.songs || 10 }}" || fails=$((fails+1))
             echo "::endgroup::"
             sleep 20
           done
           echo "$fails rounds had failures"
           [ $fails = 0 ]
+      - uses: denoland/setup-deno@v2
+        with: { deno-version: v2.x }
+      - name: yt-dlp, each YouTube client
+        id: ytdlp
+        continue-on-error: true
+        run: |
+          pip install -q -U "yt-dlp[default]"
+          yt-dlp --version
+          proxy=${MUSIC_HTTP_PROXY:+--proxy http://$MUSIC_HTTP_PROXY}
+          bad=0
+          for c in default tv android_vr web_embedded web_music ios mweb; do
+            okc=0
+            for id in fJ9rUzIMcZQ 4NRXx6U8ABQ kJQP7kiw5Fk; do
+              args=(); [ $c != default ] && args=(--extractor-args "youtube:player_client=$c")
+              rm -f a.*
+              if timeout 120 yt-dlp -q --no-warnings $proxy "${args[@]}" -f 'bestaudio' -o 'a.%(ext)s' "https://music.youtube.com/watch?v=$id" 2> err.txt && [ "$(stat -c%s a.* 2>/dev/null)" -gt 100000 ]; then
+                okc=$((okc+1))
+              else
+                echo "  $c $id: $(head -c 200 err.txt | tr '\n' ' ')"
+              fi
+            done
+            echo "$c: $okc of 3"
+            [ $okc = 3 ] || bad=$((bad+1))
+          done
+          [ $bad -lt 7 ]
+      - name: Summary
+        if: always()
+        run: |
+          echo "### ${{ matrix.route }}: app ${{ steps.app.outcome }}, yt-dlp (any client) ${{ steps.ytdlp.outcome }}" >> $GITHUB_STEP_SUMMARY

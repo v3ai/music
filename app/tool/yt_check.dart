@@ -4,6 +4,9 @@
 // example a cloud VPS) gets blocked.
 //
 //   dart run tool/yt_check.dart [number of songs]
+//
+// With MUSIC_HTTP_PROXY=host:port, everything going to YouTube goes through that
+// HTTP proxy (to see whether a proxy gets past a block).
 import 'dart:io';
 
 import 'package:http/http.dart' as http;
@@ -12,7 +15,20 @@ import 'package:music/core/streams.dart';
 import 'package:music/yt/innertube.dart';
 import 'package:music/yt/ytm.dart';
 
+class _Proxied extends HttpOverrides {
+  _Proxied(this.proxy);
+  final String proxy;
+  @override
+  HttpClient createHttpClient(SecurityContext? context) => super.createHttpClient(context)
+    ..findProxy = (uri) => uri.host == '127.0.0.1' || uri.host == 'localhost' ? 'DIRECT' : 'PROXY $proxy';
+}
+
 Future<void> main(List<String> args) async {
+  final via = Platform.environment['MUSIC_HTTP_PROXY'];
+  if (via != null && via.isNotEmpty) {
+    HttpOverrides.global = _Proxied(via);
+    stdout.writeln('through the proxy at $via');
+  }
   final n = args.isEmpty ? 10 : int.parse(args.first);
   final ytm = Ytm(client: InnerTube());
   final resolver = StreamResolver();
