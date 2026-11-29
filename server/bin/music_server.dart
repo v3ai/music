@@ -104,8 +104,21 @@ Future<void> main(List<String> argv) async {
 /// Replace this program (and the web app next to it) with the newest release, then
 /// restart the service if it's running as one.
 Future<void> _update() async {
+  try {
+    await _updateNow();
+  } on _UpdateError catch (e) {
+    _fail(e.message);
+  }
+}
+
+class _UpdateError {
+  _UpdateError(this.message);
+  final String message;
+}
+
+Future<void> _updateNow() async {
   final exe = File(Platform.resolvedExecutable);
-  if (version == 'dev' || !Platform.isLinux) _fail('Only an installed music-server (Linux) can update itself.');
+  if (version == 'dev' || !Platform.isLinux) throw _UpdateError('Only an installed music-server (Linux) can update itself.');
   final dir = exe.parent;
   final http = HttpClient()..userAgent = 'music-server/$version';
   try {
@@ -114,7 +127,7 @@ Future<void> _update() async {
     final r = await q.close();
     await r.drain<void>();
     final tag = r.headers.value(HttpHeaders.locationHeader)?.split('/').last ?? '';
-    if (!RegExp(r'^v\d+\.\d+\.\d+$').hasMatch(tag)) _fail('Couldn’t find the newest version.');
+    if (!RegExp(r'^v\d+\.\d+\.\d+$').hasMatch(tag)) throw _UpdateError('Couldn’t find the newest version.');
     if (tag == 'v$version') {
       stdout.writeln('Up to date ($version).');
       return;
@@ -127,20 +140,21 @@ Future<void> _update() async {
     try {
       final d = await http.getUrl(Uri.parse(url));
       final res = await d.close();
-      if (res.statusCode != 200) _fail('Download failed (${res.statusCode}): $url');
+      if (res.statusCode != 200) throw _UpdateError('Download failed (${res.statusCode}): $url');
       final tgz = File('${tmp.path}/s.tar.gz');
       await res.pipe(tgz.openWrite());
       final x = await Process.run('tar', ['-xzf', tgz.path, '-C', tmp.path]);
       final got = Directory('${tmp.path}/music-server');
       if (x.exitCode != 0 || !File('${got.path}/music-server').existsSync() || !File('${got.path}/web/index.html').existsSync()) {
-        _fail('That download didn’t look right; nothing changed.');
+        throw _UpdateError('That download didn’t look right; nothing changed.');
       }
       // swap the whole folder, so the program and the web app always match
       final next = Directory('${dir.path}.new'), old = Directory('${dir.path}.old');
       for (final d in [next, old]) {
         if (d.existsSync()) d.deleteSync(recursive: true);
       }
-      await Process.run('cp', ['-a', got.path, next.path]);
+      final cp = await Process.run('cp', ['-a', got.path, next.path]);
+      if (cp.exitCode != 0) throw _UpdateError('Couldn’t copy the new version (${cp.stderr.toString().trim()}); nothing changed.');
       dir.renameSync(old.path);
       next.renameSync(dir.path);
       old.deleteSync(recursive: true);

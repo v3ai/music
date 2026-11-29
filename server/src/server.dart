@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:math';
 import 'dart:typed_data';
 
 import 'package:crypto/crypto.dart';
@@ -103,10 +104,10 @@ class MusicServer {
   }
 
   /// Where someone was going before being sent to sign in (a path on this server).
-  static String _next(HttpRequest req) {
-    final n = req.uri.queryParameters['next'] ?? '/';
-    return n.startsWith('/') && !n.startsWith('//') && !n.contains('\\') ? n : '/';
-  }
+  static String _next(HttpRequest req) => safeNext(req.uri.queryParameters['next']);
+
+  /// Only plain paths on this server (nothing a browser could read as another site).
+  static String safeNext(String? n) => n != null && RegExp(r'^/[A-Za-z0-9_\-./~%]*$').hasMatch(n) && !n.contains('//') ? n : '/';
 
   /// Who's asking: behind a tunnel (Tailscale Funnel, Cloudflare) everyone arrives
   /// from this computer, and the tunnel says who it really is.
@@ -116,10 +117,11 @@ class MusicServer {
     return req.headers.value('cf-connecting-ip') ?? req.headers.value('x-forwarded-for')?.split(',').first.trim() ?? 'tunnel';
   }
 
+  // HTTPS through a tunnel (Cloudflare says so; Tailscale Funnel is always HTTPS on 443)
   bool _secure(HttpRequest req) {
     if (req.headers.value('x-forwarded-proto') == 'https') return true;
-    final host = req.headers.host ?? '';
-    return host == 'localhost' || host.endsWith('.ts.net');
+    final port = req.headers.port;
+    return (req.headers.host ?? '').endsWith('.ts.net') && (port == null || port == 443);
   }
 
   Future<void> _login(HttpRequest req) async {
@@ -128,15 +130,18 @@ class MusicServer {
     final name = (form['user'] ?? '').trim().toLowerCase();
     final password = form['password'] ?? '';
     final hash = form['hash'] ?? '';
-    var next = form['next'] ?? '/';
-    if (!next.startsWith('/') || next.startsWith('//') || next.contains('\\')) next = '/';
+    final next = safeNext(form['next']);
     final from = _from(req);
-    // a lot of tries from one place, or at one name
-    if (_throttle.blocked('ip:$from', from == 'tunnel' ? 40 : 10) || _throttle.blocked('user:$name', 10)) {
+    // a lot of wrong passwords from one place: wait. (Behind a tunnel that doesn't say
+    // where people are, everyone looks the same, so nobody is shut out; it slows down.)
+    if (from != 'tunnel' && _throttle.blocked('ip:$from', 10)) {
       log('sign-in refused (too many tries): "$name" from $from');
       return _page(req.response, loginPage(next: next, error: 'Too many tries. Wait 15 minutes and try again.'), status: HttpStatus.tooManyRequests);
     }
-    if (name.isEmpty || !accounts.check(name, password)) {
+    // wrong passwords for a name make the next tries slower (up to 30 s), not impossible
+    final misses = _throttle.count('user:$name') + (from == 'tunnel' ? _throttle.count('ip:tunnel') ~/ 4 : 0);
+    if (misses >= 5) await Future.delayed(Duration(seconds: min(30, 1 << (misses - 5))));
+    if (name.isEmpty || !await _checkPassword(name, password)) {
       _throttle
         ..fail('ip:$from')
         ..fail('user:$name');
@@ -159,6 +164,25 @@ class MusicServer {
       ..headers.set(HttpHeaders.locationHeader, next + (RegExp(r'^#[A-Za-z0-9_%=&?/.-]*$').hasMatch(hash) ? hash : ''))
       ..headers.set(HttpHeaders.cacheControlHeader, 'no-store');
     await res.close();
+  }
+
+  // Password checks take a moment of hard work: done elsewhere (so music keeps
+  // streaming meanwhile), two at a time.
+  int _checking = 0;
+  final _checkQueue = <Completer<void>>[];
+  Future<bool> _checkPassword(String name, String password) async {
+    if (_checking >= 2) {
+      final c = Completer<void>();
+      _checkQueue.add(c);
+      await c.future;
+    }
+    _checking++;
+    try {
+      return await accounts.checkAsync(name, password);
+    } finally {
+      _checking--;
+      if (_checkQueue.isNotEmpty) _checkQueue.removeAt(0).complete();
+    }
   }
 
   Future<void> _logout(HttpRequest req) async {
@@ -187,7 +211,7 @@ class MusicServer {
       final bytes = await f.readAsBytes();
       final etag = _etagOf(bytes);
       res.headers.set(HttpHeaders.etagHeader, etag);
-      if (req.headers.value(HttpHeaders.ifNoneMatchHeader) == etag) {
+      if (req.headers.value(HttpHeaders.ifNoneMatchHeader)?.replaceFirst('W/', '') == etag) {
         res.statusCode = HttpStatus.notModified;
         return res.close();
       }
@@ -209,7 +233,8 @@ class MusicServer {
       await before;
       final exists = f.existsSync();
       final current = exists ? _etagOf(await f.readAsBytes()) : null;
-      final ifMatch = req.headers.value(HttpHeaders.ifMatchHeader);
+      // (a proxy may have marked the tag weak: W/"…")
+      final ifMatch = req.headers.value(HttpHeaders.ifMatchHeader)?.replaceFirst('W/', '');
       final ifNone = req.headers.value(HttpHeaders.ifNoneMatchHeader);
       // saved from an older copy: the app reads the new one, merges, and saves again
       if ((ifMatch != null && ifMatch != current) || (ifNone == '*' && exists)) {
@@ -240,7 +265,9 @@ class MusicServer {
   Future<void> _relay(HttpRequest req) async {
     final res = req.response;
     var url = Uri.tryParse(req.uri.queryParameters['u'] ?? '');
-    if (url == null || url.scheme != 'https' || !relayAllowed(url.host)) return _text(res, HttpStatus.forbidden, 'Not a site the app uses');
+    if (url == null || url.scheme != 'https' || url.hasPort && url.port != 443 || !relayAllowed(url.host)) {
+      return _text(res, HttpStatus.forbidden, 'Not a site the app uses');
+    }
     var method = req.method;
     if (!const {'GET', 'POST', 'HEAD'}.contains(method)) return _text(res, HttpStatus.methodNotAllowed, 'GET, POST or HEAD');
     final headers = <String, String>{};
@@ -270,7 +297,9 @@ class MusicServer {
       final loc = up.headers.value(HttpHeaders.locationHeader);
       await up.drain<void>();
       final to = loc == null ? null : url.resolve(loc);
-      if (to == null || to.scheme != 'https' || !relayAllowed(to.host)) return _text(res, HttpStatus.badGateway, 'Redirected elsewhere');
+      if (to == null || to.scheme != 'https' || to.hasPort && to.port != 443 || !relayAllowed(to.host)) {
+        return _text(res, HttpStatus.badGateway, 'Redirected elsewhere');
+      }
       if (up.statusCode == 303 || ((up.statusCode == 301 || up.statusCode == 302) && method == 'POST')) {
         method = 'GET';
         body = null;
@@ -278,17 +307,26 @@ class MusicServer {
       }
       url = to;
     }
-    final type = up.headers.contentType?.toString() ?? 'application/octet-stream';
-    final image = type.startsWith('image/');
+    var type = up.headers.contentType?.mimeType ?? 'application/octet-stream';
+    final image = const {'image/jpeg', 'image/png', 'image/webp', 'image/gif', 'image/avif'}.contains(type);
+    // what comes back is data for the app, never a page or script on this site
+    if (!image && !type.contains('json') && !type.startsWith('text/plain')) type = 'application/octet-stream';
+    if (type.startsWith('text/plain') || type.contains('json')) type = '$type; charset=${up.headers.contentType?.charset ?? 'utf-8'}';
     res
       ..statusCode = up.statusCode
+      ..headers.set('content-security-policy', 'sandbox; default-src \'none\'')
+      ..headers.set(HttpHeaders.varyHeader, 'x-music')
       ..headers.set(HttpHeaders.cacheControlHeader, image && up.statusCode == 200 ? 'private, max-age=2592000, immutable' : 'no-store');
     if (image || method == 'HEAD') {
       res.headers.contentType = ContentType.parse(type);
       await res.addStream(up);
       return res.close();
     }
-    final bytes = await up.fold<BytesBuilder>(BytesBuilder(copy: false), (b, d) => b..add(d));
+    final bytes = BytesBuilder(copy: false);
+    await for (final d in up) {
+      bytes.add(d);
+      if (bytes.length > 32 << 20) return _text(res, HttpStatus.badGateway, 'Too big');
+    }
     return _send(req, type, bytes.takeBytes());
   }
 
@@ -302,13 +340,27 @@ class MusicServer {
     'txt': 'text/plain; charset=utf-8', 'bin': 'application/octet-stream', 'frag': 'text/plain; charset=utf-8',
   };
 
+  late final String _webReal = web.resolveSymbolicLinksSync();
+
+  /// [f] exists and really is inside the web app's folder.
+  bool _inWeb(File f) {
+    try {
+      return f.existsSync() && f.resolveSymbolicLinksSync().startsWith('$_webReal${Platform.pathSeparator}');
+    } catch (_) {
+      return false;
+    }
+  }
+
   Future<void> _static(HttpRequest req, String? user) async {
     final res = req.response;
     if (req.method != 'GET' && req.method != 'HEAD') return _text(res, HttpStatus.methodNotAllowed, 'GET');
     final segs = req.uri.pathSegments.where((s) => s.isNotEmpty).toList();
-    if (segs.any((s) => s.startsWith('.') || s.contains('\\'))) return _text(res, HttpStatus.notFound, 'Not found');
+    // (segments are already decoded: an encoded "/" or ".." must not climb out)
+    if (segs.any((s) => s.startsWith('.') || s.contains('/') || s.contains('\\') || s.contains('\x00'))) {
+      return _text(res, HttpStatus.notFound, 'Not found');
+    }
     var file = File([web.path, ...segs].join('/'));
-    final isFile = segs.isNotEmpty && file.existsSync() && segs.last != 'index.html';
+    final isFile = segs.isNotEmpty && segs.last != 'index.html' && _inWeb(file);
     if (!isFile) {
       // the app itself: any other path is a page inside it (e.g. /playlist#…)
       if (segs.isNotEmpty && segs.last.contains('.')) return _text(res, HttpStatus.notFound, 'Not found');

@@ -113,7 +113,9 @@ class Library extends ChangeNotifier {
     }
     if (text == null) return;
     try {
-      _apply(jsonDecode(text) as Map<String, dynamic>);
+      final j = jsonDecode(text) as Map<String, dynamic>;
+      _apply(j);
+      if (store.shared) _base = j;
     } catch (e) {
       // corrupt file: keep a copy, start fresh
       await store.keepBroken();
@@ -152,33 +154,109 @@ class Library extends ChangeNotifier {
     }
   }
 
-  bool _saving = false;
+  // ---------- keeping devices in step (the web app: the library is on the server)
 
-  /// The web app: if another device changed the library, show its version (unless
-  /// there are changes here still to save; saving merges them).
-  Future<void> sync() async {
-    if (_saveTimer?.isActive == true || _saving) return;
-    String? text;
-    try {
-      text = await store.changed();
-    } catch (_) {}
-    if (text == null || _saveTimer?.isActive == true || _saving) return;
-    try {
-      final j = jsonDecode(text) as Map<String, dynamic>;
-      tracks.clear();
-      liked.clear();
-      playlists.clear();
-      saved.clear();
-      history.clear();
-      recentSearches.clear();
-      final volume = settings['volume'];
-      settings
-        ..clear()
-        ..addAll({'autoplay': true, 'volume': volume ?? 1.0});
-      _apply(j, player: false);
-      settings['volume'] = volume ?? settings['volume'];
-      notifyListeners();
-    } catch (_) {}
+  /// The library as last read from or saved to the server: what both this device's
+  /// changes and another device's are measured from when they meet.
+  Map<String, dynamic>? _base;
+
+  /// One save or sync at a time.
+  Future<void> _queue = Future.value();
+  Future<void> _serial(Future<void> Function() f) => _queue = _queue.then((_) => f()).catchError((_) {});
+
+  /// The web app: if another device changed the library, show its version, with any
+  /// changes made here that aren't saved yet added on top.
+  Future<void> sync() => _serial(() async {
+        String? text;
+        try {
+          text = await store.changed();
+        } catch (_) {
+          return;
+        }
+        if (text == null) return;
+        final theirs = jsonDecode(text) as Map<String, dynamic>;
+        if (_saveTimer?.isActive == true) {
+          _combine(theirs); // still saves: the server gets both
+        } else {
+          _replace(theirs);
+        }
+        _base = theirs;
+        notifyListeners();
+      });
+
+  /// Everything from [j], keeping this device's own volume and what's playing.
+  void _replace(Map<String, dynamic> j) {
+    tracks.clear();
+    liked.clear();
+    playlists.clear();
+    saved.clear();
+    history.clear();
+    recentSearches.clear();
+    artMatches.clear();
+    final volume = settings['volume'];
+    settings
+      ..clear()
+      ..addAll({'autoplay': true});
+    _apply(j, player: false);
+    settings['volume'] = volume ?? 1.0;
+  }
+
+  /// This device's changes and another device's, both measured from [_base]: what was
+  /// added on either side is kept, and what was removed on either side stays removed.
+  void _combine(Map<String, dynamic> theirs) {
+    final base = _base;
+    if (base == null) {
+      // nothing to measure from (the server couldn't be reached at start): keep everything
+      _merge(theirs, notify: false);
+      return;
+    }
+    final mine = _toJson();
+    bool same(Object? a, Object? b) => jsonEncode(a) == jsonEncode(b);
+    List<T> list<T>(Object? b, Object? m, Object? t, Object Function(T) key, {bool newFirst = true}) {
+      final bl = List<T>.from((b as List?) ?? const []), ml = List<T>.from((m as List?) ?? const []), tl = List<T>.from((t as List?) ?? const []);
+      final inBase = {for (final x in bl) key(x)}, inMine = {for (final x in ml) key(x)};
+      final out = [for (final x in tl) if (!(inBase.contains(key(x)) && !inMine.contains(key(x)))) x]; // minus my removals
+      final have = {for (final x in out) key(x)};
+      final added = [for (final x in ml) if (!inBase.contains(key(x)) && !have.contains(key(x))) x]; // plus my additions
+      return newFirst ? [...added, ...out] : [...out, ...added];
+    }
+
+    final merged = <String, dynamic>{...mine};
+    merged['tracks'] = {...?(theirs['tracks'] as Map?), ...?(mine['tracks'] as Map?)};
+    merged['liked'] = list<String>(base['liked'], mine['liked'], theirs['liked'], (x) => x);
+    // playlists: added and deleted as above; one changed on both sides gets both sets of
+    // song changes, and the name from whichever side renamed it
+    final bp = {for (final p in (base['playlists'] as List? ?? const [])) p['id']: p};
+    final mp = {for (final p in (mine['playlists'] as List? ?? const [])) p['id']: p};
+    merged['playlists'] = [
+      for (final p in list<Map>(base['playlists'], mine['playlists'], theirs['playlists'], (p) => p['id'], newFirst: false))
+        if (mp[p['id']] case final Map m when bp[p['id']] != null)
+          {
+            ...p,
+            for (final k in const ['name', 'description']) k: same(m[k], bp[p['id']]![k]) ? p[k] : m[k],
+            'tracks': list<String>(bp[p['id']]!['tracks'], m['tracks'], p['tracks'], (x) => x, newFirst: false),
+            'updated': max<int>((m['updated'] as int?) ?? 0, (p['updated'] as int?) ?? 0),
+          }
+        else
+          p,
+    ];
+    merged['saved'] = list<Map>(base['saved'], mine['saved'], theirs['saved'], (s) => '${s['kind']}:${SavedItem.fromJson(Map<String, dynamic>.from(s))?.item.id}');
+    // what was played, on both
+    final when = <String, int>{};
+    for (final h in [...(theirs['history'] as List? ?? const []), ...(mine['history'] as List? ?? const [])]) {
+      if (h is List && h.length == 2 && h[1] is int) when[h[0] as String] = max(when[h[0]] ?? 0, h[1] as int);
+    }
+    merged['history'] = ((when.entries.toList()..sort((a, b) => b.value.compareTo(a.value))).take(300).map((e) => [e.key, e.value])).toList();
+    merged['recentSearches'] = same(mine['recentSearches'], base['recentSearches']) ? theirs['recentSearches'] : mine['recentSearches'];
+    merged['artMatches'] = {...?(theirs['artMatches'] as Map?), ...?(mine['artMatches'] as Map?)};
+    // settings: whichever side changed each one
+    final bs = Map<String, dynamic>.from(base['settings'] ?? const {}), ms = Map<String, dynamic>.from(mine['settings'] ?? const {});
+    final ts = Map<String, dynamic>.from(theirs['settings'] ?? const {});
+    merged['settings'] = {
+      for (final k in {...ms.keys, ...ts.keys})
+        if (!same(ms[k], bs[k]) ? ms.containsKey(k) : ts.containsKey(k)) k: !same(ms[k], bs[k]) ? ms[k] : ts[k],
+    };
+    _replace(merged);
   }
 
   Timer? _saveTimer;
@@ -189,8 +267,12 @@ class Library extends ChangeNotifier {
   }
 
   /// Persist now (also called on app pause/exit).
-  Future<void> save() async {
+  Future<void> save() {
     _saveTimer?.cancel();
+    return _serial(_saveNow);
+  }
+
+  Future<void> _saveNow() async {
     // only keep metadata that something still refers to
     final used = <String>{
       ...liked,
@@ -200,18 +282,27 @@ class Library extends ChangeNotifier {
       ...?(playerState?['queue'] as List?)?.map((t) => t['id'] as String),
     };
     tracks.removeWhere((k, _) => !used.contains(k));
-    _saving = true;
     try {
-      if (!await store.write(jsonEncode(_toJson()))) {
-        // another device saved first: add its changes to these, and save both
+      for (var attempt = 0; attempt < 4; attempt++) {
+        final text = jsonEncode(_toJson());
+        if (await store.write(text)) {
+          if (store.shared) _base = jsonDecode(text) as Map<String, dynamic>;
+          return;
+        }
+        // another device saved first: put its changes and these together, and try again
         final theirs = await store.read();
-        if (theirs != null) _merge(jsonDecode(theirs) as Map<String, dynamic>, notify: true);
-        await store.write(jsonEncode(_toJson()));
+        if (theirs != null) {
+          final j = jsonDecode(theirs) as Map<String, dynamic>;
+          _combine(j);
+          _base = j;
+          notifyListeners();
+        }
       }
     } catch (_) {
-    } finally {
-      _saving = false;
+      // offline, or the server is down
     }
+    // not saved: try again in a little while
+    if (store.shared && _saveTimer?.isActive != true) _saveTimer = Timer(const Duration(seconds: 15), save);
   }
 
   Map<String, dynamic> _toJson() => {

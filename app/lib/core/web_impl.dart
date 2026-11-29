@@ -89,6 +89,9 @@ class _ServerStore extends LibraryStore {
   }
 
   @override
+  bool get shared => true;
+
+  @override
   Future<String?> changed() async {
     final r = await _get({'if-none-match': ?_etag});
     if (r.statusCode != 200) return null;

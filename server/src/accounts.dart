@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:isolate';
 import 'dart:math';
 import 'dart:typed_data';
 
@@ -49,8 +50,15 @@ class Accounts {
     return true;
   }
 
-  bool check(String name, String password) {
+  /// [check] on another thread (it takes about half a second).
+  Future<bool> checkAsync(String name, String password) {
     final u = _fresh()._users[name];
+    return Isolate.run(() => _verify(u, password));
+  }
+
+  bool check(String name, String password) => _verify(_fresh()._users[name], password);
+
+  static bool _verify(Map<String, dynamic>? u, String password) {
     if (u == null) {
       _pbkdf2(password, Uint8List(16), _iterations); // take as long as a real check
       return false;
@@ -160,6 +168,11 @@ class Throttle {
     final now = DateTime.now();
     final l = _fails[key]?..removeWhere((t) => now.difference(t) > window);
     return (l?.length ?? 0) >= limit;
+  }
+
+  int count(String key) {
+    final now = DateTime.now();
+    return (_fails[key]?..removeWhere((t) => now.difference(t) > window))?.length ?? 0;
   }
 
   void fail(String key) => (_fails[key] ??= []).add(DateTime.now());

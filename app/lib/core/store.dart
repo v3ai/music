@@ -10,7 +10,11 @@ abstract class LibraryStore {
   Future<bool> write(String text);
 
   /// The saved library, if another device changed it since the last read or write.
+  /// (Whatever this returns, the library takes in.)
   Future<String?> changed() async => null;
+
+  /// Shared between devices (the web app's, on the server).
+  bool get shared => false;
 
   /// The saved copy couldn't be read: keep it somewhere before it's replaced.
   Future<void> keepBroken() async {}
