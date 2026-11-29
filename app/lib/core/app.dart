@@ -92,7 +92,7 @@ class App {
     updater.start().ignore();
 
     // for automated tests: start playing a song as soon as the app opens
-    // (a video id, or "q:" and something to search for)
+    // (a video id, "q:" and something to search for, or "open:" and a link)
     // (or a "test-play" file in the app's folder, where there's no way to set one: iPhone)
     var test = Platform.environment['MUSIC_TEST_PLAY'];
     final testFile = File('${support.path}/test-play');
@@ -104,6 +104,11 @@ class App {
   }
 
   static Future<void> _testPlay(String what) async {
+    // "open:" and a link: open it the way the system would (it comes back to this app)
+    if (what.startsWith('open:')) {
+      await Future.delayed(const Duration(seconds: 5));
+      return openUrl(what.substring(5));
+    }
     Track? t;
     try {
       t = what.startsWith('q:') ? (await ytm.searchSongs(what.substring(2))).firstOrNull : (await ytm.radio(what)).where((r) => r.id == what).firstOrNull;

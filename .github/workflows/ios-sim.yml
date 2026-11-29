@@ -27,8 +27,6 @@ jobs:
           echo "UDID=$udid" >> "$GITHUB_ENV"
           xcrun simctl boot "$udid"
           xcrun simctl bootstatus "$udid" -b
-          open -a Simulator --args -CurrentDeviceUDID "$udid"  # its window, for key presses
-          sleep 5
       - name: Play, then open a shared playlist
         run: |
           mkdir -p out
@@ -47,27 +45,12 @@ jobs:
           c = zlib.compressobj(9, zlib.DEFLATED, -15)
           raw = c.compress(json.dumps(d).encode()) + c.flush()
           print("v3ai-music://playlist#" + base64.urlsafe_b64encode(raw).decode().rstrip("="))')
-          xcrun simctl openurl "$UDID" "$link"
-          sleep 3
-          xcrun simctl io "$UDID" screenshot out/2-prompt.png
-          # iOS asks "Open in music?": press Open (found through accessibility, or by
-          # where it sits on the screen)
-          osascript -e 'tell application "Simulator" to activate' -e 'delay 1' -e '
-            tell application "System Events" to tell process "Simulator"
-              set b to missing value
-              try
-                set b to first button of (entire contents of window 1) whose description is "Open" or name is "Open"
-              end try
-              if b is not missing value then
-                click b
-                return "clicked Open"
-              end if
-              set {x, y} to position of window 1
-              set {w, h} to size of window 1
-              click at {x + w * 0.69, y + 28 + (h - 28) * 0.535}
-              return "clicked at " & (x + w * 0.69) & "," & (y + 28 + (h - 28) * 0.535)
-            end tell' || true
-          sleep 10
+          # the app opens the link itself (an app opening its own link gets no "Open in
+          # music?" prompt) and iOS hands it back to the app, as with a tapped link
+          xcrun simctl terminate "$UDID" io.github.v3ai.music
+          echo "open:$link" > "$data/Library/Application Support/test-play"
+          xcrun simctl launch "$UDID" io.github.v3ai.music
+          sleep 25
           xcrun simctl io "$UDID" screenshot out/2-link.png
           pgrep -f Runner.app > /dev/null || { echo "::error::the app quit after the link"; exit 1; }
       - name: App log
