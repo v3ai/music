@@ -93,11 +93,14 @@ class App {
 
     // for automated tests: start playing a song as soon as the app opens
     // (a video id, or "q:" and something to search for)
-    final test = Platform.environment['MUSIC_TEST_PLAY'];
-    if (test != null && test.isNotEmpty) {
-      stderr.writeln('music: test play $test');
-      _testPlay(test).ignore();
+    // (or a "test-play" file in the app's folder, where there's no way to set one: iPhone)
+    var test = Platform.environment['MUSIC_TEST_PLAY'];
+    final testFile = File('${support.path}/test-play');
+    if (testFile.existsSync()) {
+      test = testFile.readAsStringSync().trim();
+      testFile.deleteSync();
     }
+    if (test != null && test.isNotEmpty) _testPlay(test).ignore();
   }
 
   static Future<void> _testPlay(String what) async {
