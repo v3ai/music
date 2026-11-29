@@ -4,13 +4,14 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:music/core/library.dart';
 import 'package:music/core/share.dart';
+import 'package:music/core/store.dart';
 import 'package:music/models.dart';
 
 Track t(String id, String title) => Track(id: id, title: title, artists: const [ArtistRef('Someone', 'UCx')], duration: 200);
 
 void main() {
   test('backup → restore into an empty library, and merging twice adds nothing', () async {
-    final a = Library(Directory.systemTemp.createTempSync());
+    final a = Library(FileStore(Directory.systemTemp.createTempSync()));
     final s1 = t('aaaaaaaaaaa', 'One'), s2 = t('bbbbbbbbbbb', 'Two'), s3 = t('ccccccccccc', 'Three');
     a.toggleLike(s1);
     a.toggleLike(s2);
@@ -21,7 +22,7 @@ void main() {
     final file = a.backup();
     expect(jsonDecode(file)['format'], 'music-backup');
 
-    final b = Library(Directory.systemTemp.createTempSync());
+    final b = Library(FileStore(Directory.systemTemp.createTempSync()));
     final r = b.restore(file);
     expect(r.playlists, 1);
     expect(r.liked, 2);
@@ -39,10 +40,10 @@ void main() {
   });
 
   test('restore never deletes: playlist songs and settings lists are merged', () async {
-    final a = Library(Directory.systemTemp.createTempSync());
+    final a = Library(FileStore(Directory.systemTemp.createTempSync()));
     final s1 = t('aaaaaaaaaaa', 'One'), s2 = t('bbbbbbbbbbb', 'Two'), s3 = t('ccccccccccc', 'Three');
     final p = a.createPlaylist('Mix', [s1, s2]);
-    final b = Library(Directory.systemTemp.createTempSync());
+    final b = Library(FileStore(Directory.systemTemp.createTempSync()));
     b.restore(a.backup());
     b.addToPlaylist(p.id, [s3]); // only on b
     a.renamePlaylist(p.id, 'Mix 2', '');

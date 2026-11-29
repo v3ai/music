@@ -2,7 +2,9 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:http/http.dart' as http;
+
+import 'env.dart';
+import 'web.dart';
 
 class StreamInfo {
   final Uri url;
@@ -55,7 +57,7 @@ class StreamResolver {
   static const _webUa = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
   static const configUrl = 'https://raw.githubusercontent.com/v3ai/music/main/app/clients.json';
 
-  final _http = http.Client();
+  final _http = newHttp();
   final _cache = <String, StreamInfo>{};
   final _pending = <String, Future<StreamInfo>>{};
   List<PlayerClient> _clients = List.of(_defaultClients);
@@ -66,6 +68,7 @@ class StreamResolver {
   /// This lets playback be fixed for everyone (by updating clients.json in the repo)
   /// when YouTube changes something, without shipping a new app.
   Future<void> refreshClients() async {
+    if (isWeb) return; // the music server finds the streams
     final f = configFile;
     try {
       if (f != null && await f.exists()) _apply(await f.readAsString());
@@ -102,8 +105,14 @@ class StreamResolver {
     return f;
   }
 
-  /// Warm the cache for a song that is about to play.
-  void prefetch(String videoId) => resolve(videoId).ignore();
+  /// Warm the cache for a song that is about to play (the web app: the server's).
+  void prefetch(String videoId) {
+    if (isWeb) {
+      _http.head(serverUrl('stream/$videoId')).ignore();
+    } else {
+      resolve(videoId).ignore();
+    }
+  }
 
   void forget(String videoId) => _cache.remove(videoId);
 

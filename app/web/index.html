@@ -1,0 +1,46 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <base href="$FLUTTER_BASE_HREF">
+  <meta charset="UTF-8">
+  <meta name="description" content="Ad-free music, from your own music server.">
+  <!-- the whole screen, like the apps; the app keeps clear of the notch and home bar -->
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <meta name="theme-color" content="#000000">
+
+  <!-- Add to Home Screen (iPhone, Android) -->
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="music">
+  <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+  <link rel="icon" type="image/png" href="favicon.png">
+  <link rel="manifest" href="manifest.json">
+
+  <title>music</title>
+  <style>
+    html, body { margin: 0; height: 100%; background: #000; color: #fff; overscroll-behavior: none; }
+    /* shown until the app has started */
+    #loading { position: fixed; inset: 0; display: grid; place-items: center; }
+    #loading img { width: 64px; height: 64px; border-radius: 14px; animation: pulse 1.4s ease-in-out infinite; }
+    @keyframes pulse { 50% { opacity: .45; } }
+  </style>
+</head>
+<body>
+  <div id="loading"><img src="icons/Icon-192.png" alt="Loading"></div>
+  <script>
+    // a shared playlist link (…/playlist#…): keep it for the app before Flutter
+    // takes over the address
+    if (location.pathname.indexOf('/playlist') === 0 && location.hash.length > 10) {
+      window.musicStartLink = location.href;
+      history.replaceState(null, '', '/');
+    }
+
+    window.addEventListener('flutter-first-frame', function () {
+      var l = document.getElementById('loading');
+      if (l) l.remove();
+    });
+  </script>
+  <script src="flutter_bootstrap.js" async></script>
+</body>
+</html>

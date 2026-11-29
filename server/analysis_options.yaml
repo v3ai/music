@@ -1,0 +1,6 @@
+include: package:lints/recommended.yaml
+
+linter:
+  rules:
+    # the server uses the app's own streaming code, from ../app/lib
+    avoid_relative_lib_imports: false

@@ -3,7 +3,9 @@ import 'dart:io';
 
 import 'package:http/http.dart' as http;
 
+import 'env.dart';
 import 'streams.dart';
+import 'web.dart';
 
 /// A tiny HTTP server on 127.0.0.1 that the audio player streams from.
 ///
@@ -24,15 +26,21 @@ class StreamProxy {
 
   int get port => _server!.port;
 
-  Uri urlFor(String videoId, {int attempt = 0}) =>
-      Uri.parse('http://127.0.0.1:$port/stream/$videoId${attempt > 0 ? '?r=$attempt' : ''}');
-
-  Future<void> start() async {
-    _server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
-    _server!.listen((req) => _handle(req).catchError((_) {}));
+  /// Where the player gets a song (the web app: from the music server).
+  Uri urlFor(String videoId, {int attempt = 0}) {
+    final path = 'stream/$videoId${attempt > 0 ? '?r=$attempt' : ''}';
+    return isWeb ? serverUrl(path) : Uri.parse('http://127.0.0.1:$port/$path');
   }
 
-  Future<void> _handle(HttpRequest req) async {
+  Future<void> start() async {
+    if (isWeb) return;
+    _server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    _server!.listen((req) => handle(req).catchError((_) {}));
+  }
+
+  /// Serves `/stream/<video id>` (with ranges, for seeking): the downloaded copy if
+  /// there is one, otherwise the audio from YouTube. The music server uses it too.
+  Future<void> handle(HttpRequest req) async {
     final res = req.response;
     final seg = req.uri.pathSegments;
     if (seg.length != 2 || seg[0] != 'stream' || (req.method != 'GET' && req.method != 'HEAD')) {

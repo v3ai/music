@@ -8,6 +8,7 @@ import 'package:http/http.dart' as http;
 import 'package:package_info_plus/package_info_plus.dart';
 
 import 'app.dart';
+import 'env.dart';
 
 // Keeps the app up to date from the GitHub releases, the same files the download page
 // offers. How an update gets applied depends on how the app was installed.
@@ -64,6 +65,7 @@ class Updater extends ChangeNotifier {
   bool get _autoDownload => kind == UpdateKind.windows || kind == UpdateKind.macos || kind == UpdateKind.appimage;
 
   static UpdateKind _detect() {
+    if (isWeb) return UpdateKind.manual; // never asked: the web app is always current
     if (Platform.isAndroid) return UpdateKind.android;
     final exe = Platform.resolvedExecutable;
     if (Platform.isWindows) return exe.toLowerCase().contains(r'\programs\music\') ? UpdateKind.windows : UpdateKind.manual;

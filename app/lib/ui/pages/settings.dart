@@ -1,7 +1,9 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/app.dart';
+import '../../core/env.dart';
 import '../../core/images.dart';
+import '../../core/web.dart';
 import '../../models.dart';
 import '../nav.dart';
 import '../share_ui.dart';
@@ -17,6 +19,7 @@ class SettingsPage extends StatefulWidget {
 
 class _SettingsPageState extends State<SettingsPage> {
   late Future<int> _artSize = NetArt.cacheSize();
+  late final Future<String?> _user = isWeb ? signedInAs() : Future.value();
 
   @override
   Widget build(BuildContext context) {
@@ -56,14 +59,25 @@ class _SettingsPageState extends State<SettingsPage> {
                         }),
                     ]),
           ),
+          if (isWeb) ...[
+            const _Header('Account'),
+            FutureBuilder<String?>(
+              future: _user,
+              builder: (_, s) => ListTile(
+                title: Text(s.data == null ? 'Signed in' : 'Signed in as ${s.data}', style: const TextStyle(fontWeight: FontWeight.w600)),
+                subtitle: const Text('Your library is kept on your music server, so it’s the same on all your devices.', style: subtle),
+                trailing: TextButton(onPressed: signOut, child: const Text('Sign out', style: TextStyle(color: C.text, fontWeight: FontWeight.w700))),
+              ),
+            ),
+          ],
           const _Header('Storage'),
-          ListTile(
+          if (App.local) ListTile(
             title: const Text('Downloads', style: TextStyle(fontWeight: FontWeight.w600)),
             subtitle: Text('${songs(lib.downloads.length)} • ${fmtBytes(dlSize)}', style: subtle),
             trailing: const Icon(Icons.chevron_right_rounded, color: C.sub),
             onTap: Nav.downloads,
           ),
-          FutureBuilder<int>(
+          if (App.local) FutureBuilder<int>(
             future: _artSize,
             builder: (_, s) => ListTile(
               title: const Text('Artwork cache', style: TextStyle(fontWeight: FontWeight.w600)),
@@ -120,12 +134,18 @@ class _SettingsPageState extends State<SettingsPage> {
             trailing: const Icon(Icons.restore_rounded, color: C.sub),
             onTap: () => _restore(context),
           ),
-          const _Header('Updates'),
-          const UpdateSettings(),
+          if (App.local) ...[
+            const _Header('Updates'),
+            const UpdateSettings(),
+          ],
           const _Header('About'),
-          const ListTile(
-            title: Text('music', style: TextStyle(fontWeight: FontWeight.w600)),
-            subtitle: Text('Ad-free. Plays from YouTube Music on this device, with no account or server.', style: subtle),
+          ListTile(
+            title: const Text('music', style: TextStyle(fontWeight: FontWeight.w600)),
+            subtitle: Text(
+                isWeb
+                    ? 'Ad-free. Plays from YouTube Music through your own music server.'
+                    : 'Ad-free. Plays from YouTube Music on this device, with no account or server.',
+                style: subtle),
           ),
         ]);
       },
@@ -161,7 +181,7 @@ Future<void> restoreBackup(BuildContext context, String text) async {
     if (r.saved > 0) '${r.saved} saved album${r.saved == 1 ? '' : 's'}, artist${r.saved == 1 ? '' : 's'} or playlist${r.saved == 1 ? '' : 's'}',
   ];
   Nav.toast(parts.isEmpty ? 'Everything in that backup is already here' : 'Restored ${parts.join(', ')}');
-  if (r.downloaded.isEmpty || !context.mounted) return;
+  if (r.downloaded.isEmpty || !App.local || !context.mounted) return;
   if (await confirm(context,
       title: 'Download ${songs(r.downloaded.length)} again?',
       text: 'These were downloaded where the backup was made. Downloads aren’t in backups, so they need downloading again.',

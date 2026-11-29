@@ -1,4 +1,6 @@
+import 'dart:async';
 import 'dart:io';
+import 'dart:ui' show PlatformDispatcher;
 
 import 'package:audio_service/audio_service.dart';
 import 'package:audio_session/audio_session.dart';
@@ -10,14 +12,17 @@ import '../yt/innertube.dart';
 import '../yt/ytm.dart';
 import 'desktop_integration.dart';
 import 'downloads.dart';
+import 'env.dart';
 import 'images.dart';
 import 'library.dart';
 import 'player.dart';
 import 'proxy.dart';
+import 'store.dart';
 import 'streams.dart';
 import 'tabs.dart';
 import 'ug.dart';
 import 'updater.dart';
+import 'web.dart';
 
 /// The app's services, created once at startup.
 class App {
@@ -31,23 +36,27 @@ class App {
   static late final Tabs tabs;
   static late final UltimateGuitar ug;
   static late final Updater updater;
-  static late final Directory dataDir;
+  static late final Directory dataDir; // not in the web app
 
-  static bool get isDesktop => Platform.isLinux || Platform.isWindows || Platform.isMacOS;
+  static bool get isDesktop => Env.desktop;
+
+  /// Downloads, the art cache and updates: the apps only (the web app streams from
+  /// its server and is always up to date).
+  static bool get local => !isWeb;
 
   static Future<void> init() async {
-    if (Platform.isLinux || Platform.isWindows) JustAudioMediaKit.ensureInitialized(linux: true, windows: true);
+    if (isWeb) return _initWeb();
+    if (Env.linux || Env.windows) JustAudioMediaKit.ensureInitialized(linux: true, windows: true);
 
     final support = await getApplicationSupportDirectory();
     final cache = await getApplicationCacheDirectory();
     dataDir = support;
     NetArt.dir = Directory('${cache.path}/art');
 
-    final locale = Platform.localeName; // e.g. en_US
-    final parts = locale.split(RegExp(r'[_.-]'));
-    final gl = parts.length > 1 && parts[1].length == 2 ? parts[1].toUpperCase() : 'US';
+    final parts = Platform.localeName.split(RegExp(r'[_.-]')); // e.g. en_US
+    final gl = _country(parts.length > 1 ? parts[1] : null);
 
-    lib = Library(support);
+    lib = Library(FileStore(support));
     await lib.load();
     NetArt.limit = lib.setting<num>('artCacheMB', 300).toInt() << 20;
     Future.delayed(const Duration(seconds: 20), NetArt.trim);
@@ -63,12 +72,55 @@ class App {
     player = Player(lib, ytm, resolver, proxy, art);
 
     // iPhone: a music app's sound (plays with the mute switch on, and in the background)
-    if (Platform.isIOS) {
+    if (Env.ios) {
       try {
         await (await AudioSession.instance).configure(const AudioSessionConfiguration.music());
       } catch (_) {}
     }
 
+    await _startPlayer();
+    downloads.start();
+    integrateAppImage().ignore();
+    updater = Updater(Directory('${support.path}/updates'));
+    updater.start().ignore();
+
+    // for automated tests: start playing a song as soon as the app opens
+    // (a video id, "q:" and something to search for, or "open:" and a link)
+    // (or a "test-play" file in the app's folder, where there's no way to set one: iPhone)
+    var test = Platform.environment['MUSIC_TEST_PLAY'];
+    final testFile = File('${support.path}/test-play');
+    if (testFile.existsSync()) {
+      test = testFile.readAsStringSync().trim();
+      testFile.deleteSync();
+    }
+    if (test != null && test.isNotEmpty) _testPlay(test).ignore();
+  }
+
+  /// The web app: the music server keeps the library and finds the streams; everything
+  /// else is the same app.
+  static Future<void> _initWeb() async {
+    final gl = _country(PlatformDispatcher.instance.locale.countryCode);
+    lib = Library(serverStore()!);
+    await lib.load();
+    onVisible(() => lib.sync());
+    Timer.periodic(const Duration(minutes: 1), (_) => lib.sync());
+    ytm = Ytm(client: InnerTube(hl: 'en', gl: gl));
+    resolver = StreamResolver();
+    proxy = StreamProxy(resolver, localFile: (_) => null);
+    art = AlbumArt(lib, ytm);
+    tabs = Tabs(null);
+    ug = UltimateGuitar(null);
+    downloads = Downloads(lib, resolver, proxy, ytm, Directory('downloads'));
+    player = Player(lib, ytm, resolver, proxy, art);
+    await _startPlayer();
+    updater = Updater(Directory('updates'));
+    final test = Uri.base.queryParameters['test-play'];
+    if (test != null && test.isNotEmpty) _testPlay(test).ignore();
+  }
+
+  static String _country(String? c) => c != null && c.length == 2 ? c.toUpperCase() : 'US';
+
+  static Future<void> _startPlayer() async {
     MusicHandler handler;
     try {
       handler = await AudioService.init(
@@ -86,21 +138,6 @@ class App {
       handler = MusicHandler();
     }
     await player.init(handler);
-    downloads.start();
-    integrateAppImage().ignore();
-    updater = Updater(Directory('${support.path}/updates'));
-    updater.start().ignore();
-
-    // for automated tests: start playing a song as soon as the app opens
-    // (a video id, "q:" and something to search for, or "open:" and a link)
-    // (or a "test-play" file in the app's folder, where there's no way to set one: iPhone)
-    var test = Platform.environment['MUSIC_TEST_PLAY'];
-    final testFile = File('${support.path}/test-play');
-    if (testFile.existsSync()) {
-      test = testFile.readAsStringSync().trim();
-      testFile.deleteSync();
-    }
-    if (test != null && test.isNotEmpty) _testPlay(test).ignore();
   }
 
   static Future<void> _testPlay(String what) async {

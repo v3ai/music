@@ -1,11 +1,11 @@
 import 'dart:async';
 import 'dart:convert';
-import 'dart:io';
 import 'dart:math';
 
 import 'package:material_ui/material_ui.dart' show ChangeNotifier;
 
 import '../models.dart';
+import 'store.dart';
 
 class LocalPlaylist {
   final String id;
@@ -89,10 +89,9 @@ class SavedItem {
 /// Everything the user owns: likes, playlists, saved items, downloads, history, settings.
 /// Stored as one JSON file, written shortly after each change.
 class Library extends ChangeNotifier {
-  Library(this.dir);
+  Library(this.store);
 
-  final Directory dir;
-  File get _file => File('${dir.path}/library.json');
+  final LibraryStore store;
 
   final tracks = <String, Track>{}; // metadata for every track referenced below
   final liked = <String>[]; // newest first
@@ -106,9 +105,23 @@ class Library extends ChangeNotifier {
   Map<String, dynamic>? playerState;
 
   Future<void> load() async {
+    String? text;
     try {
-      if (!await _file.exists()) return;
-      final j = jsonDecode(await _file.readAsString()) as Map<String, dynamic>;
+      text = await store.read();
+    } catch (_) {
+      return; // the server can't be reached: start empty; the first save merges
+    }
+    if (text == null) return;
+    try {
+      _apply(jsonDecode(text) as Map<String, dynamic>);
+    } catch (e) {
+      // corrupt file: keep a copy, start fresh
+      await store.keepBroken();
+    }
+  }
+
+  void _apply(Map<String, dynamic> j, {bool player = true}) {
+    {
       for (final t in (j['tracks'] as Map? ?? const {}).values) {
         final tr = Track.fromJson(Map<String, dynamic>.from(t));
         tracks[tr.id] = tr;
@@ -135,13 +148,37 @@ class Library extends ChangeNotifier {
         artMatches[k] = (v['art'], v['album'] == null ? null : AlbumRef.fromJson(Map<String, dynamic>.from(v['album'])), v['t'] ?? 0);
       });
       settings.addAll(Map<String, dynamic>.from(j['settings'] ?? const {}));
-      playerState = j['player'] == null ? null : Map<String, dynamic>.from(j['player']);
-    } catch (e) {
-      // corrupt file: keep a copy, start fresh
-      try {
-        await _file.copy('${_file.path}.broken');
-      } catch (_) {}
+      if (player) playerState = j['player'] == null ? null : Map<String, dynamic>.from(j['player']);
     }
+  }
+
+  bool _saving = false;
+
+  /// The web app: if another device changed the library, show its version (unless
+  /// there are changes here still to save; saving merges them).
+  Future<void> sync() async {
+    if (_saveTimer?.isActive == true || _saving) return;
+    String? text;
+    try {
+      text = await store.changed();
+    } catch (_) {}
+    if (text == null || _saveTimer?.isActive == true || _saving) return;
+    try {
+      final j = jsonDecode(text) as Map<String, dynamic>;
+      tracks.clear();
+      liked.clear();
+      playlists.clear();
+      saved.clear();
+      history.clear();
+      recentSearches.clear();
+      final volume = settings['volume'];
+      settings
+        ..clear()
+        ..addAll({'autoplay': true, 'volume': volume ?? 1.0});
+      _apply(j, player: false);
+      settings['volume'] = volume ?? settings['volume'];
+      notifyListeners();
+    } catch (_) {}
   }
 
   Timer? _saveTimer;
@@ -163,13 +200,18 @@ class Library extends ChangeNotifier {
       ...?(playerState?['queue'] as List?)?.map((t) => t['id'] as String),
     };
     tracks.removeWhere((k, _) => !used.contains(k));
-    final j = _toJson();
+    _saving = true;
     try {
-      await dir.create(recursive: true);
-      final tmp = File('${_file.path}.tmp');
-      await tmp.writeAsString(jsonEncode(j), flush: true);
-      await tmp.rename(_file.path);
-    } catch (_) {}
+      if (!await store.write(jsonEncode(_toJson()))) {
+        // another device saved first: add its changes to these, and save both
+        final theirs = await store.read();
+        if (theirs != null) _merge(jsonDecode(theirs) as Map<String, dynamic>, notify: true);
+        await store.write(jsonEncode(_toJson()));
+      }
+    } catch (_) {
+    } finally {
+      _saving = false;
+    }
   }
 
   Map<String, dynamic> _toJson() => {
@@ -207,7 +249,13 @@ class Library extends ChangeNotifier {
   ({int playlists, int liked, int saved, List<Track> downloaded}) restore(String text) {
     final root = jsonDecode(text);
     if (root is! Map || root['format'] != 'music-backup' || root['library'] is! Map) throw const FormatException('not a backup');
-    final j = Map<String, dynamic>.from(root['library']);
+    final r = _merge(Map<String, dynamic>.from(root['library']));
+    _changed();
+    final dl = [for (final id in List<String>.from(root['downloaded'] ?? const [])) if (tracks[id] != null && !isDownloaded(id)) tracks[id]!];
+    return (playlists: r.playlists, liked: r.liked, saved: r.saved, downloaded: dl);
+  }
+
+  ({int playlists, int liked, int saved}) _merge(Map<String, dynamic> j, {bool notify = false}) {
     final theirs = <String, Track>{};
     for (final t in (j['tracks'] as Map? ?? const {}).values) {
       final tr = Track.fromJson(Map<String, dynamic>.from(t));
@@ -270,9 +318,8 @@ class Library extends ChangeNotifier {
     for (final e in s.entries) {
       settings[e.key] = _mergeSetting(settings[e.key], e.value);
     }
-    _changed();
-    final dl = [for (final id in List<String>.from(root['downloaded'] ?? const [])) if (tracks[id] != null && !isDownloaded(id)) tracks[id]!];
-    return (playlists: nPlaylists, liked: nLiked, saved: nSaved, downloaded: dl);
+    if (notify) notifyListeners();
+    return (playlists: nPlaylists, liked: nLiked, saved: nSaved);
   }
 
   static bool _sameOrder(List<String> a, List<String> b) {

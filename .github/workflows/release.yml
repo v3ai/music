@@ -135,21 +135,74 @@ jobs:
       - uses: actions/upload-artifact@v4
         with: { name: ios, path: music-ios.ipa }
 
+  # The web app (for iPhone, or any browser): built once, served by music-server.
+  web:
+    runs-on: ubuntu-latest
+    defaults: { run: { working-directory: app } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with: { channel: stable, cache: true }
+      - run: flutter build web --release --no-web-resources-cdn $(sh ../.github/version-args.sh)
+      - run: rm -f build/web/*.map build/web/.last_build_id
+      - uses: actions/upload-artifact@v4
+        with: { name: web, path: app/build/web }
+
+  # music-server: the web app's server, for Linux computers (and Raspberry Pis)
+  server:
+    needs: web
+    strategy:
+      matrix:
+        include:
+          - { os: ubuntu-22.04, arch: x64 }
+          - { os: ubuntu-22.04-arm, arch: arm64 }
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dart-lang/setup-dart@v1
+      - uses: actions/download-artifact@v4
+        with: { name: web, path: out/music-server/web }
+      - name: Build
+        working-directory: server
+        run: |
+          v=dev; [ "$GITHUB_REF_TYPE" = tag ] && v=${GITHUB_REF_NAME#v}
+          dart pub get
+          dart compile exe -Dversion=$v -o ../out/music-server/music-server bin/music_server.dart
+      - name: Try it
+        run: |
+          s=out/music-server/music-server
+          $s version
+          echo "trypassword1" | $s adduser ci --data /tmp/ms
+          $s --data /tmp/ms --port 8599 & sleep 2
+          code() { curl -s -o /dev/null -w '%{http_code}' "$@"; }
+          [ "$(code http://127.0.0.1:8599/)" = 303 ] && [ "$(code http://127.0.0.1:8599/manifest.json)" = 200 ]
+          [ "$(code -c /tmp/cj -d 'user=ci&password=trypassword1' http://127.0.0.1:8599/login)" = 303 ]
+          [ "$(code -b /tmp/cj http://127.0.0.1:8599/)" = 200 ] && [ "$(code -b /tmp/cj http://127.0.0.1:8599/main.dart.js)" = 200 ]
+          [ "$(code -b /tmp/cj -H 'x-music: 1' 'http://127.0.0.1:8599/relay?u=https://music.youtube.com/')" = 200 ]
+          kill %1
+      - run: mkdir dist && tar -czf dist/music-server-linux-${{ matrix.arch }}.tar.gz -C out music-server
+      - uses: actions/upload-artifact@v4
+        with: { name: 'server-${{ matrix.arch }}', path: 'dist/*' }
+
   release:
     # a manual run only builds (to check every platform compiles); tags publish
     if: github.ref_type == 'tag'
-    needs: [android, linux, windows, macos, ios]
+    needs: [android, linux, windows, macos, ios, server]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/download-artifact@v4
-        with: { path: dist, merge-multiple: true }
+        with:
+          path: dist
+          merge-multiple: true
+          # everything but the web app's loose files (they're inside the music-server downloads)
+          pattern: '{android,linux,windows,macos,ios,server-*}'
       - name: Publish
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.ref_type == 'tag' && github.ref_name || format('build-{0}', github.run_number) }}
         run: |
           gh release create "$TAG" dist/* --repo "$GITHUB_REPOSITORY" --title "music $TAG" \
-            --notes "Downloads for Android, Windows, macOS, Linux and iPhone (sideload). See https://v3ai.github.io/music/ for install steps." \
+            --notes "Downloads for Android, Windows, macOS, Linux and iPhone (sideload), and music-server for the web app. See https://v3ai.github.io/music/ for install steps." \
             $([ "$GITHUB_REF_TYPE" = tag ] || echo --prerelease)
 
   # Install from the published apt repository on clean machines and make sure the app starts.

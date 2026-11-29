@@ -1,0 +1,31 @@
+import 'package:http/http.dart' as http;
+
+import 'store.dart';
+
+/// An HTTP client for talking to other sites.
+http.Client newHttp() => http.Client();
+
+/// An address on the music server (web app only).
+Uri serverUrl(String path) => throw UnsupportedError('not the web app');
+
+/// The library kept on the music server (web app only).
+LibraryStore? serverStore() => null;
+
+bool webOnPhone() => false;
+
+/// Calls [f] whenever the web app comes back into view.
+void onVisible(void Function() f) {}
+
+/// A playlist link the web app was opened with.
+String? startLink() => null;
+
+/// The browser's share sheet. False if there isn't one.
+Future<bool> webShare({String? text, String? title, String? fileName, String? fileText}) async => false;
+
+/// Save a file to the browser's downloads.
+void webDownload(String name, String text) {}
+
+/// Who's signed in to the music server (web app only).
+Future<String?> signedInAs() async => null;
+
+void signOut() {}

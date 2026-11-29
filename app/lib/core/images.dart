@@ -6,11 +6,12 @@ import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart' show SynchronousFuture;
 import 'package:material_ui/material_ui.dart';
-import 'package:http/http.dart' as http;
 
 import '../models.dart';
 import '../yt/ytm.dart';
+import 'env.dart';
 import 'library.dart';
+import 'web.dart';
 
 /// Artwork from the network, cached on disk so it shows instantly (and offline) next time.
 class NetArt extends ImageProvider<NetArt> {
@@ -18,7 +19,7 @@ class NetArt extends ImageProvider<NetArt> {
   final String url;
 
   static late Directory dir;
-  static final _client = http.Client();
+  static final _client = newHttp();
   static int _running = 0;
   static final _waiting = Queue<Completer<void>>();
 
@@ -30,16 +31,32 @@ class NetArt extends ImageProvider<NetArt> {
       MultiFrameImageStreamCompleter(codec: _load(decode), scale: 1.0, debugLabel: url);
 
   static String _name(String s) {
-    // FNV-1a 64-bit: short, stable file names
-    var h = 0xcbf29ce484222325;
+    // FNV-1a 64-bit: short, stable file names. In two 32-bit halves, which also works
+    // in the web app (JavaScript numbers can't hold 64-bit integers).
+    var hi = 0xcbf29ce4, lo = 0x84222325;
     for (final c in s.codeUnits) {
-      h ^= c;
-      h = (h * 0x100000001b3) & 0xFFFFFFFFFFFFFFFF;
+      lo ^= c;
+      // × 0x100000001b3 = × 2^40 + × 0x1b3
+      final l = lo * 0x1b3;
+      final carry = (l / 0x100000000).floor();
+      hi = (hi * 0x1b3 + carry + (lo << 8)) & 0xFFFFFFFF;
+      lo = l & 0xFFFFFFFF;
     }
-    return h.toUnsigned(64).toRadixString(16).padLeft(16, '0');
+    // written the way the apps always have (a signed number), so caches carry over
+    String hex(int h, int l) => h == 0 ? l.toRadixString(16) : h.toRadixString(16) + l.toRadixString(16).padLeft(8, '0');
+    if (hi < 0x80000000) return hex(hi, lo).padLeft(16, '0');
+    final nl = (~lo + 1) & 0xFFFFFFFF, nh = (~hi + (nl == 0 ? 1 : 0)) & 0xFFFFFFFF;
+    return '-${hex(nh, nl)}'.padLeft(16, '0');
   }
 
   Future<ui.Codec> _load(ImageDecoderCallback decode) async {
+    // the web app: the browser keeps pictures (the music server says how long)
+    if (isWeb) {
+      var bytes = await _fetch(url);
+      if (bytes == null && url.contains('/hq720.jpg')) bytes = await _fetch(url.replaceFirst('/hq720.jpg', '/mqdefault.jpg'));
+      if (bytes == null) throw StateError('image failed: $url');
+      return decode(await ui.ImmutableBuffer.fromUint8List(bytes));
+    }
     final f = File('${dir.path}/${_name(url)}');
     Uint8List? bytes;
     if (await f.exists()) {
@@ -85,6 +102,7 @@ class NetArt extends ImageProvider<NetArt> {
   }
 
   static Future<int> cacheSize() async {
+    if (isWeb) return 0;
     var n = 0;
     try {
       await for (final e in dir.list()) {
@@ -101,7 +119,7 @@ class NetArt extends ImageProvider<NetArt> {
 
   /// Delete the least recently seen pictures until the cache is well under [limit].
   static Future<void> trim() async {
-    if (_trimming) return;
+    if (_trimming || isWeb) return;
     _trimming = true;
     try {
       final files = <(File, int, DateTime)>[];
@@ -196,7 +214,7 @@ class AlbumArt extends ChangeNotifier {
 /// An image for any artwork URL (or a downloaded cover file), with a quiet placeholder.
 Widget artImage(String? url, {double? size, BoxFit fit = BoxFit.cover, int px = 240, String? localFile}) {
   ImageProvider? provider;
-  if (localFile != null && File(localFile).existsSync()) {
+  if (localFile != null && !isWeb && File(localFile).existsSync()) {
     provider = FileImage(File(localFile));
   } else {
     final u = artUrl(url, px);

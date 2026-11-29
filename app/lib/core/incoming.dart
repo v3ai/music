@@ -2,6 +2,8 @@ import 'dart:async';
 
 import 'package:flutter/services.dart';
 
+import 'web.dart';
+
 /// Links and playlist files handed to the app from outside: a v3ai-music:// link
 /// from the website, "Share → music" or "Open with music" on Android, or a link
 /// given to a second launch on the desktop (passed on to this copy).
@@ -16,6 +18,9 @@ class Incoming {
     for (final a in args) {
       if (a.contains('://')) _add(a);
     }
+    // the web app opened at …/playlist#… (a playlist link to the music server)
+    final link = startLink();
+    if (link != null) _add(link);
     _channel.setMethodCallHandler((c) async {
       if (c.method == 'incoming') await _pull();
       return null;

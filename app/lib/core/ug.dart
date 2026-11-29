@@ -3,9 +3,9 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:math' as math;
 
-import 'package:http/http.dart' as http;
 
 import '../models.dart';
+import 'web.dart';
 import 'tabs.dart';
 
 // Guitar tabs and chord sheets from Ultimate Guitar.
@@ -60,12 +60,12 @@ class UgSheet {
 
 class UltimateGuitar {
   UltimateGuitar(this.cacheDir);
-  final Directory cacheDir;
+  final Directory? cacheDir; // none in the web app (the browser caches)
 
   static const _ua = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
   static const _types = {'Tabs', 'Chords', 'Bass Tabs', 'Ukulele Chords'};
 
-  final _http = http.Client();
+  final _http = newHttp();
   final _versions = <String, Future<List<UgVersion>>>{};
   final _sheets = <String, Future<UgSheet>>{};
 
@@ -107,7 +107,7 @@ class UltimateGuitar {
 
   // ------------------------------------------------------------------ fetching
 
-  File _file(String name) => File('${cacheDir.path}/$name');
+  File? _file(String name) => cacheDir == null ? null : File('${cacheDir!.path}/$name');
 
   Future<Map> _store(String url) async {
     final r = await _http.get(Uri.parse(url), headers: {'user-agent': _ua, 'accept-language': 'en-US,en;q=0.9'}).timeout(const Duration(seconds: 15));
@@ -139,7 +139,7 @@ class UltimateGuitar {
   Future<List<UgVersion>> _find(Track t) async {
     final cache = _file('ug-search-${t.id}.json');
     try {
-      if (await cache.exists() && DateTime.now().difference(await cache.lastModified()) < const Duration(days: 7)) {
+      if (cache != null && await cache.exists() && DateTime.now().difference(await cache.lastModified()) < const Duration(days: 7)) {
         return [for (final v in jsonDecode(await cache.readAsString()) as List) UgVersion.fromJson(v as Map)];
       }
     } catch (_) {}
@@ -154,8 +154,8 @@ class UltimateGuitar {
       return o != 0 ? o : b.score.compareTo(a.score);
     });
     try {
-      await cache.parent.create(recursive: true);
-      await cache.writeAsString(jsonEncode([for (final v in found) v.toJson()]));
+      await cache?.parent.create(recursive: true);
+      await cache?.writeAsString(jsonEncode([for (final v in found) v.toJson()]));
     } catch (_) {}
     return found;
   }
@@ -177,15 +177,15 @@ class UltimateGuitar {
     final cache = _file('ug-tab-${Tabs.norm(v.url).hashCode.toUnsigned(32)}.json');
     Map? data;
     try {
-      if (await cache.exists()) data = jsonDecode(await cache.readAsString()) as Map;
+      if (cache != null && await cache.exists()) data = jsonDecode(await cache.readAsString()) as Map;
     } catch (_) {}
     if (data == null) {
       final page = await _store(v.url);
       final view = page['tab_view'] as Map? ?? const {};
       data = {'content': view['wiki_tab']?['content'] ?? '', 'meta': view['meta'] ?? const {}, 'applicature': view['applicature'] ?? const {}};
       try {
-        await cache.parent.create(recursive: true);
-        await cache.writeAsString(jsonEncode(data));
+        await cache?.parent.create(recursive: true);
+        await cache?.writeAsString(jsonEncode(data));
       } catch (_) {}
     }
     final meta = (data['meta'] is Map ? data['meta'] : const {}) as Map;

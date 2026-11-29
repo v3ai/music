@@ -3,9 +3,10 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:math' as math;
 
-import 'package:http/http.dart' as http;
 
 import '../models.dart';
+import 'env.dart';
+import 'web.dart';
 
 // Guitar and bass tablature from Songsterr, matched to the playing song and timed
 // against the recording so the tab can follow along.
@@ -117,13 +118,13 @@ class TabClock {
 
 class Tabs {
   Tabs(this.cacheDir);
-  final Directory cacheDir;
+  final Directory? cacheDir; // none in the web app (the browser caches)
 
   static const _api = 'https://www.songsterr.com/api';
   static const _cdn = 'https://dqsljvtekg760.cloudfront.net';
   static const _ua = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
 
-  final _http = http.Client();
+  final _http = newHttp();
   final _songs = <String, Future<TabSong?>>{};
   final _parts = <String, Future<TabPart>>{};
 
@@ -175,7 +176,7 @@ class Tabs {
   // ------------------------------------------------------------------ fetching
 
   Future<dynamic> _json(String url, {String? cacheAs, Duration maxAge = const Duration(days: 7)}) async {
-    final file = cacheAs == null ? null : File('${cacheDir.path}/$cacheAs');
+    final file = cacheAs == null || cacheDir == null ? null : File('${cacheDir!.path}/$cacheAs');
     if (file != null && await file.exists() && DateTime.now().difference(await file.lastModified()) < maxAge) {
       try {
         return jsonDecode(await file.readAsString());
@@ -185,7 +186,7 @@ class Tabs {
       final r = await _http.get(Uri.parse(url), headers: {'user-agent': _ua}).timeout(const Duration(seconds: 15));
       if (r.statusCode != 200) throw HttpException('tabs ${r.statusCode}');
       var bytes = r.bodyBytes;
-      if (bytes.length > 2 && bytes[0] == 0x1f && bytes[1] == 0x8b) bytes = gzip.decode(bytes) as dynamic;
+      if (!isWeb && bytes.length > 2 && bytes[0] == 0x1f && bytes[1] == 0x8b) bytes = gzip.decode(bytes) as dynamic;
       final text = utf8.decode(bytes);
       final j = jsonDecode(text);
       if (file != null) {

@@ -1,4 +1,4 @@
-# Every change to the app pushed to main becomes a release: check it, tag the next
+# Every change to the app (or the web app's server) pushed to main becomes a release: check it, tag the next
 # version, and run the release build (release.yml) for that tag.
 # The version is pubspec.yaml's when that is newer than the last release (bump it there
 # for a bigger step, like 1.5.0); otherwise the last release's patch number plus one.
@@ -8,7 +8,7 @@ on:
   push:
     branches: [main]
     # (scripts and tests alone don't change the app)
-    paths: ['app/**', '!app/tool/**', '!app/test/**']
+    paths: ['app/**', 'server/**', '!app/tool/**', '!app/test/**']
 
 permissions:
   contents: write
@@ -30,6 +30,9 @@ jobs:
       - run: flutter pub get
       - run: flutter analyze
       - run: flutter test
+      - name: Check the web app's server
+        working-directory: server
+        run: dart pub get && dart analyze --fatal-infos
       - name: Tag the next version
         id: next
         run: |

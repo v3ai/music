@@ -1,10 +1,12 @@
 import 'dart:convert';
 import 'package:http/http.dart' as http;
 
+import '../core/web.dart';
+
 /// Minimal client for YouTube Music's internal API ("InnerTube", WEB_REMIX client).
 /// No account, no API key: the same anonymous requests music.youtube.com makes.
 class InnerTube {
-  InnerTube({this.hl = 'en', this.gl = 'US', http.Client? client}) : _http = client ?? http.Client();
+  InnerTube({this.hl = 'en', this.gl = 'US', http.Client? client}) : _http = client ?? newHttp();
 
   final String hl;
   final String gl;

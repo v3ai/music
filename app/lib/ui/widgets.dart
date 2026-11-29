@@ -873,7 +873,9 @@ Future<void> showTrackMenu(BuildContext context, Track t, {Offset? position, Str
         p.addToQueue([shown]);
         Nav.toast('Added to queue');
       }),
-      if (dl == null || dl.status == DlStatus.error)
+      if (!App.local)
+        ...const []
+      else if (dl == null || dl.status == DlStatus.error)
         MenuAction(Icons.download_rounded, 'Download', () {
           App.downloads.add([shown]);
           Nav.toast('Downloading');

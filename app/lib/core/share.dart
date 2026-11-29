@@ -1,8 +1,11 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:archive/archive.dart' as zip;
+
 import '../models.dart';
 import 'app.dart';
+import 'env.dart';
 
 /// A playlist passed between people: as a .json file, or packed into a link
 /// (https://v3ai.github.io/music/playlist#…) that anyone can open.
@@ -98,7 +101,7 @@ class SharedPlaylist {
         for (final t in tracks) [t.id, t.title, t.artists.length == 1 ? t.artists.single.name : [for (final a in t.artists) a.name], t.duration ?? 0],
       ],
     });
-    final packed = ZLibEncoder(raw: true, level: 9).convert(utf8.encode(compact));
+    final packed = _deflate(utf8.encode(compact));
     return '$site#${base64Url.encode(packed).replaceAll('=', '')}';
   }
 
@@ -106,7 +109,7 @@ class SharedPlaylist {
     try {
       data = Uri.decodeComponent(data.trim());
       final bytes = base64Url.decode(base64Url.normalize(data));
-      final j = jsonDecode(utf8.decode(ZLibDecoder(raw: true).convert(bytes)));
+      final j = jsonDecode(utf8.decode(_inflate(bytes)));
       if (j is! Map || j['t'] is! List) return null;
       final ts = <Track>[];
       for (final r in j['t'] as List) {
@@ -131,7 +134,7 @@ class SharedPlaylist {
   // ---------------------------------------------------------------- reading anything
 
   // a share link, with or without the slash GitHub Pages adds after "playlist"
-  static final _packed = RegExp(r'(?:/music/playlist/?|v3ai-music://playlist/?)#([A-Za-z0-9_%-]+)');
+  static final _packed = RegExp(r'(?:/playlist/?|v3ai-music://playlist/?)#([A-Za-z0-9_%-]+)');
   // what the website hands the app: v3ai-music://playlist?d=…
   static final _appLink = RegExp(r'v3ai-music://playlist/?\?(?:[^#\s]*&)?d=([A-Za-z0-9_%-]+)');
 
@@ -192,3 +195,8 @@ class SharedPlaylist {
     throw 'That isn’t a playlist link. Paste a music share link, or a YouTube or YouTube Music playlist link.';
   }
 }
+
+// Raw deflate, as in the links. The web app has no dart:io, so it uses package:archive
+// (same format).
+List<int> _deflate(List<int> b) => isWeb ? zip.Deflate(b, level: 9).getBytes() : ZLibEncoder(raw: true, level: 9).convert(b);
+List<int> _inflate(List<int> b) => isWeb ? zip.Inflate(b).getBytes() : ZLibDecoder(raw: true).convert(b);

@@ -136,6 +136,7 @@ class SelectionBar extends StatelessWidget {
               }
               done(allLiked ? 'Removed from Liked Songs' : 'Added ${songs(ts.length)} to Liked Songs');
             }),
+            if (App.local)
             IconBtn(allDownloaded ? Icons.download_done_rounded : Icons.download_rounded,
                 tooltip: allDownloaded ? 'Remove downloads' : 'Download', onTap: () {
               if (allDownloaded) {

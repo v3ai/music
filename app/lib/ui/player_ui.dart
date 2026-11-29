@@ -411,7 +411,7 @@ class _NowPlayingState extends State<NowPlaying> {
 
   /// Under the controls on phones: download on the left, the panels on the right.
   Widget _bottomActions(Track t, {bool volume = false, bool slider = true}) =>
-      Row(children: [_download(t), const Spacer(), ..._panels(volume: volume, slider: slider)]);
+      Row(children: [if (App.local) _download(t), const Spacer(), ..._panels(volume: volume, slider: slider)]);
 
   Widget _download(Track t) {
     final d = App.lib.download(t.id);
@@ -451,7 +451,7 @@ class _NowPlayingState extends State<NowPlaying> {
           return Column(children: [const Controls(big: true), const SizedBox(height: 8), _bottomActions(t, volume: true)]);
         }
         return Row(children: [
-          Expanded(child: Align(alignment: Alignment.centerLeft, child: _download(t))),
+          Expanded(child: Align(alignment: Alignment.centerLeft, child: App.local ? _download(t) : const SizedBox())),
           const Controls(big: true),
           Expanded(
             child: Align(

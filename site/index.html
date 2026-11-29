@@ -140,9 +140,18 @@
       <li>Double-click it. music adds itself to your app menu, so next time just open it from there.</li>
     </ol>
   </details>
-  <details>
-    <summary>iPhone</summary>
-    <p>Not available. Apple only allows App Store apps, and app stores don’t allow apps like this one.</p>
+  <details id="h-ios">
+    <summary>iPhone (web app)</summary>
+    <p>Apple only allows App Store apps, so on iPhone music is a web app, served from a Linux computer at home that you leave on. Whoever runs it gives each person a name and password.</p>
+    <h3>Using one someone set up for you</h3>
+    <ol>
+      <li>Open the address they gave you in <b>Safari</b> and sign in.</li>
+      <li>Tap <b>Share → Add to Home Screen</b>. music then opens full screen, like an app, and keeps playing with the screen locked.</li>
+    </ol>
+    <h3>Running your own</h3>
+    <p>On a Linux computer (no sudo needed; it runs in the background and updates itself):</p>
+    <pre class="cmd"><code>curl -fsSL https://v3ai.github.io/music/install-server.sh | sh</code><button type="button" data-copy>Copy</button></pre>
+    <p>Then add people with <code>music-server adduser NAME</code>, and make it reachable from anywhere with <code>sudo tailscale funnel --bg 8484</code>. <a href="https://github.com/v3ai/music#web-app" style="color:inherit">Full steps</a>, and you can <a href="install-server.sh" style="color:inherit">read the script</a> first.</p>
   </details>
 
   <footer>Open source on <a href="https://github.com/v3ai/music">GitHub</a>. For personal use. Respect artists and the terms of the services you use.</footer>
@@ -213,9 +222,10 @@
   }
 
   if (os === 'ios') {
-    $('main-label').textContent = 'Not available on iPhone';
-    $('main-dl').removeAttribute('href');
-    note.textContent = 'Available for Android, Windows, macOS and Linux.';
+    $('main-label').textContent = 'Use the web app';
+    $('main-dl').href = '#h-ios';
+    $('main-dl').addEventListener('click', () => { $('h-ios').open = true; });
+    note.textContent = 'On iPhone, music runs from a computer at home.';
   } else if (os) {
     const [label, file] = plats[os];
     $('main-label').textContent = label;

@@ -40,7 +40,7 @@ class _LibraryPageState extends State<LibraryPage> {
         height: 44,
         child: ListView(scrollDirection: Axis.horizontal, padding: EdgeInsets.symmetric(horizontal: pad), children: [
           if (_filter != null) Padding(padding: const EdgeInsets.only(right: 8, bottom: 8, top: 4), child: Pill('✕', onTap: () => setState(() => _filter = null))),
-          for (final f in const ['Playlists', 'Albums', 'Artists', 'Downloaded'])
+          for (final f in ['Playlists', 'Albums', 'Artists', if (App.local) 'Downloaded'])
             if (_filter == null || _filter == f)
               Padding(
                 padding: const EdgeInsets.only(right: 8, bottom: 8, top: 4),
@@ -100,7 +100,7 @@ class LibraryList extends StatelessWidget {
                 ]),
       ));
     }
-    if (show('Playlists') || show('Downloaded')) {
+    if (App.local && (show('Playlists') || show('Downloaded'))) {
       final n = lib.downloads.values.where((d) => d.status == DlStatus.done).length;
       final busy = lib.downloads.values.where((d) => d.status == DlStatus.queued || d.status == DlStatus.downloading).length;
       rows.add(_Row(

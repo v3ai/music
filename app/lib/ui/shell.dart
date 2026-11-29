@@ -1,11 +1,11 @@
 import 'dart:async';
-import 'dart:io';
 import 'dart:ui' show AppExitType;
 
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../core/app.dart';
+import '../core/env.dart';
 import '../core/incoming.dart';
 import '../core/share.dart';
 import 'nav.dart';
@@ -79,8 +79,8 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
       return true;
     }
     // Cmd+W on a Mac, Ctrl+Q / Ctrl+W on Linux: close, like the window's close button
-    final quitKey = (Platform.isMacOS && hk.isMetaPressed && k == LogicalKeyboardKey.keyW) ||
-        (Platform.isLinux && hk.isControlPressed && (k == LogicalKeyboardKey.keyQ || k == LogicalKeyboardKey.keyW));
+    final quitKey = (Env.macos && hk.isMetaPressed && k == LogicalKeyboardKey.keyW) ||
+        (Env.linux && hk.isControlPressed && (k == LogicalKeyboardKey.keyQ || k == LogicalKeyboardKey.keyW));
     if (quitKey && e is KeyDownEvent) {
       App.lib.save().whenComplete(() => ServicesBinding.instance.exitApplication(AppExitType.required));
       return true;

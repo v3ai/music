@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:io' show Platform;
 import 'dart:math';
 
 import 'package:audio_service/audio_service.dart';
@@ -8,6 +7,7 @@ import 'package:material_ui/material_ui.dart' show ChangeNotifier;
 
 import '../models.dart';
 import '../yt/ytm.dart';
+import 'env.dart';
 import 'images.dart';
 import 'library.dart';
 import 'proxy.dart';
@@ -239,7 +239,7 @@ class Player extends ChangeNotifier {
   // Slider position -> what the audio engine wants, so the slider feels the same everywhere:
   // loudness follows position², i.e. half way is -12 dB, a quarter -24 dB. mpv (Linux,
   // Windows) cubes its volume itself; the Android and macOS players take it as is.
-  static double _gain(double s) => (Platform.isLinux || Platform.isWindows) ? pow(s, 2 / 3).toDouble() : s * s;
+  static double _gain(double s) => (Env.linux || Env.windows) ? pow(s, 2 / 3).toDouble() : s * s;
 
   void toggleShuffle() {
     shuffle = !shuffle;

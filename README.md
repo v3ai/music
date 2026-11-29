@@ -1,6 +1,6 @@
 # music
 
-An ad-free music player for **Android, Windows, macOS and Linux**, powered by YouTube Music.
+An ad-free music player for **Android, Windows, macOS and Linux**, powered by YouTube Music, plus a [web app](#web-app) for **iPhone** and any browser.
 
 **Download: https://v3ai.github.io/music/**
 
@@ -36,6 +36,31 @@ On a phone:
   <img src="docs/screenshots/phone-chords.webp" width="260" alt="Chords on a phone">
 </p>
 
+## Web app
+
+For iPhone (or any browser), run **music-server** on a Linux computer at home. It serves the same app as a web page that you add to your home screen, for you and anyone you give a name and password to.
+
+1. **Install it** on the computer (no sudo; it runs in the background and updates itself daily):
+   ```bash
+   curl -fsSL https://v3ai.github.io/music/install-server.sh | sh
+   ```
+2. **Add people:** `music-server adduser yourname` (also `passwd`, `deluser`, `users`). Then open http://localhost:8484 and sign in.
+3. **Reach it from anywhere** with [Tailscale Funnel](https://tailscale.com/kb/1223/funnel) (free, HTTPS, no domain needed). Install Tailscale on the computer, then run:
+   ```bash
+   sudo tailscale funnel --bg 8484
+   ```
+   It prints your address, like `https://my-computer.tail1234.ts.net`. The first time, it links to a page to turn Funnel on. (Have a domain on Cloudflare? A [Cloudflare Tunnel](https://developers.cloudflare.com/cloudflare-one/connections/connect-networks/) to `http://localhost:8484` works too.)
+4. **On the iPhone:** open that address in Safari, sign in, then **Share → Add to Home Screen**. It opens full screen like an app, and keeps playing with the screen locked.
+
+How it differs from the apps:
+- **It needs that computer on.** Songs stream through it, using its internet upload.
+- **Why at home, not a cloud server:** YouTube refuses to stream to cloud servers ("Sign in to confirm you're not a bot"); a home connection works. (`.github/workflows/yt-check.yml` checks this from GitHub's servers.)
+- **Your library is kept on the server** (`~/.local/share/music-server`), one per person, so it's the same on every device you sign in on.
+- **No downloads**; everything streams.
+- **Safety:** only people you add can sign in. Passwords are stored salted and hashed, repeated wrong passwords are slowed down, and the server only fetches from YouTube and the tab sites for the app. Anyone with the address sees the sign-in page.
+
+`music-server --help` lists its options (port, data folder, letting other devices on your network in directly).
+
 ## How it works
 
 ```
@@ -46,6 +71,8 @@ On a phone:
   │                 guitar tabs
   └─ lib/ui/        screens: phone layout (tabs + mini player) and desktop layout
                     (sidebar + player bar + queue)
+ server/            music-server: serves the web build of the same app, sign-ins,
+                    each person's library, and streams and relays for the browser
 ```
 
 YouTube serves full songs only in ranged pieces, so the player streams from a small server inside the app (on `127.0.0.1`), which fetches each song in chunks.
@@ -127,6 +154,6 @@ Right-click any song for its menu.
 
 ## Notes
 
-- iPhone isn't supported: Apple only allows App Store apps, and app stores don't allow apps like this.
+- iPhone: use the [web app](#web-app). (An `.ipa` is attached to each release for sideloading, untested on a real phone.)
 - For personal use. Respect the terms of the services you use and the rights of artists.
 - The earlier browser + server version is kept in git history at the `web-server` tag.

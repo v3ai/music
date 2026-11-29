@@ -6,7 +6,9 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../core/app.dart';
+import '../core/env.dart';
 import '../core/share.dart';
+import '../core/web.dart';
 import '../models.dart';
 import 'nav.dart';
 import 'pages/settings.dart' show restoreBackup;
@@ -15,7 +17,7 @@ import 'widgets.dart';
 
 const _android = MethodChannel('music/update');
 /// Android and iPhone: files go through the system's share sheet and pickers.
-bool get _phone => Platform.isAndroid || Platform.isIOS;
+bool get _phone => Env.android || Env.ios;
 
 const _json = XTypeGroup(label: 'JSON', extensions: ['json'], mimeTypes: ['application/json'], uniformTypeIdentifiers: ['public.json']);
 
@@ -60,13 +62,21 @@ Future<void> sharePlaylist(BuildContext context, SharedPlaylist p) async {
             Navigator.pop(c);
             await _saveFile(p);
           },
-          child: Text(_phone ? 'Send file' : 'Save file', style: const TextStyle(color: C.text, fontWeight: FontWeight.w600)),
+          child: Text(_phone || (isWeb && Env.phone) ? 'Send file' : 'Save file', style: const TextStyle(color: C.text, fontWeight: FontWeight.w600)),
         ),
-        if (_phone)
+        if (_phone || (isWeb && Env.phone))
           FilledButton(
             style: _primary,
-            onPressed: () {
+            onPressed: () async {
               Navigator.pop(c);
+              if (isWeb) {
+                // the browser's share sheet, or copy the link if it hasn't one
+                if (!await webShare(text: '${p.name}\n$link', title: p.name)) {
+                  await Clipboard.setData(ClipboardData(text: link));
+                  Nav.toast('Link copied');
+                }
+                return;
+              }
               _android.invokeMethod('share', {'text': '${p.name}\n$link', 'subject': p.name}).catchError((_) => null);
             },
             child: const Text('Share link', style: TextStyle(fontWeight: FontWeight.w700)),
@@ -100,6 +110,10 @@ Future<File> _temp(String name, String text) async {
 
 Future<void> _saveFile(SharedPlaylist p) async {
   try {
+    if (isWeb) {
+      if (!Env.phone || !await webShare(fileName: p.fileName, fileText: p.toFile(), title: p.name)) webDownload(p.fileName, p.toFile());
+      return;
+    }
     if (_phone) {
       final f = await _temp(p.fileName, p.toFile());
       await _android.invokeMethod('share', {'path': f.path, 'mime': 'application/json', 'subject': p.name});
@@ -115,6 +129,10 @@ Future<void> _saveFile(SharedPlaylist p) async {
 /// Ask where to save a file, and save it there. Returns the file's name, or null if
 /// the user cancelled.
 Future<String?> saveTextFile(String name, String text) async {
+  if (isWeb) {
+    webDownload(name, text); // to the browser's downloads
+    return name;
+  }
   if (_phone) {
     final f = await _temp(name, text);
     return await _android.invokeMethod<bool>('saveAs', {'path': f.path, 'name': name, 'mime': 'application/json'}) == true ? name : null;
@@ -129,7 +147,7 @@ Future<String?> saveTextFile(String name, String text) async {
 
 /// Ask for a .json file and read it. Null if the user cancelled.
 Future<String?> openTextFile() async {
-  final f = await openFile(acceptedTypeGroups: Platform.isAndroid ? const [] : const [_json]);
+  final f = await openFile(acceptedTypeGroups: Env.android ? const [] : const [_json]);
   return f?.readAsString();
 }
 

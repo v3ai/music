@@ -95,7 +95,7 @@ class CollectionActions extends StatelessWidget {
           if (saved != null)
             IconBtn(saved! ? Icons.check_circle_rounded : Icons.add_circle_outline_rounded,
                 size: 30, color: saved! ? Colors.white : C.sub, tooltip: saved! ? 'Remove from Your Library' : 'Save to Your Library', onTap: onSave),
-          if (showDownload && tracks.isNotEmpty)
+          if (showDownload && tracks.isNotEmpty && App.local)
             anyActive
                 ? Padding(
                     padding: const EdgeInsets.all(12),
