@@ -1,0 +1,53 @@
+# Every change to the app pushed to main becomes a release: check it, tag the next
+# version, and run the release build (release.yml) for that tag.
+# The version is pubspec.yaml's when that is newer than the last release (bump it there
+# for a bigger step, like 1.5.0); otherwise the last release's patch number plus one.
+name: Auto release
+
+on:
+  push:
+    branches: [main]
+    paths: ['app/**']
+
+permissions:
+  contents: write
+  actions: write
+
+concurrency:
+  group: auto-release
+  cancel-in-progress: false
+
+jobs:
+  tag:
+    runs-on: ubuntu-latest
+    defaults: { run: { working-directory: app } }
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - uses: subosito/flutter-action@v2
+        with: { channel: stable, cache: true }
+      - run: flutter pub get
+      - run: flutter analyze
+      - run: flutter test
+      - name: Tag the next version
+        id: next
+        run: |
+          git fetch --tags --force -q
+          if [ -n "$(git tag --points-at HEAD 'v*')" ]; then
+            echo "This commit is already released"; exit 0
+          fi
+          base=$(sed -n 's/^version: *\([0-9.]*\).*/\1/p' pubspec.yaml)
+          last=$(git tag -l 'v[0-9]*.[0-9]*.[0-9]*' --sort=-v:refname | head -1 | sed 's/^v//')
+          if [ -z "$last" ] || [ "$(printf '%s\n%s\n' "$last" "$base" | sort -V | tail -1)" = "$base" ] && [ "$base" != "$last" ]; then
+            next=$base
+          else
+            next=$(echo "$last" | awk -F. '{ print $1 "." $2 "." $3 + 1 }')
+          fi
+          echo "last release $last, pubspec $base, releasing $next"
+          git tag "v$next" && git push origin "v$next"
+          echo "tag=v$next" >> "$GITHUB_OUTPUT"
+      # (a tag pushed from a workflow doesn't start other workflows, so start it here)
+      - name: Build and publish
+        if: steps.next.outputs.tag != ''
+        env: { GH_TOKEN: "${{ github.token }}" }
+        run: gh workflow run release.yml --repo "$GITHUB_REPOSITORY" --ref "${{ steps.next.outputs.tag }}"

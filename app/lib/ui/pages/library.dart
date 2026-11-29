@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../core/app.dart';
 import '../../core/library.dart';
+import '../../core/share.dart';
 import '../../models.dart';
 import '../nav.dart';
 import '../share_ui.dart';
@@ -91,6 +92,12 @@ class LibraryList extends StatelessWidget {
         subtitle: 'Playlist • ${songs(lib.liked.length)}',
         pinned: true,
         onTap: Nav.liked,
+        onMenu: lib.liked.isEmpty
+            ? null
+            : (at) => showActions(context, position: at, actions: [
+                  MenuAction(Icons.play_arrow_rounded, 'Play', () => App.player.playList(lib.likedTracks, context: 'Liked Songs', route: 'liked')),
+                  MenuAction(Icons.ios_share_rounded, 'Share as a playlist', () => sharePlaylist(context, SharedPlaylist('Liked Songs', lib.likedTracks))),
+                ]),
       ));
     }
     if (show('Playlists') || show('Downloaded')) {
@@ -112,6 +119,7 @@ class LibraryList extends StatelessWidget {
           subtitle: 'Playlist • ${songs(p.trackIds.length)}',
           onTap: () => Nav.local(p.id),
           selected: route == 'local:${p.id}',
+          onMenu: (at) => _playlistMenu(context, p, at),
         ));
       }
     }
@@ -129,7 +137,7 @@ class LibraryList extends StatelessWidget {
           Track _ => '',
         },
         onTap: () => Nav.open(i),
-        onLongPress: () => showActions(context, actions: [
+        onMenu: (at) => showActions(context, position: at, actions: [
           MenuAction(Icons.remove_circle_outline_rounded, 'Remove from Your Library', () => lib.toggleSave(s.kind, i, false)),
         ]),
       ));
@@ -158,12 +166,13 @@ class LibraryList extends StatelessWidget {
 }
 
 class _Row extends StatelessWidget {
-  const _Row({required this.art, required this.title, required this.subtitle, required this.onTap, this.onLongPress, this.pinned = false, this.selected = false});
+  const _Row({required this.art, required this.title, required this.subtitle, required this.onTap, this.onMenu, this.pinned = false, this.selected = false});
   final Widget art;
   final String title;
   final String subtitle;
   final VoidCallback onTap;
-  final VoidCallback? onLongPress;
+  /// Its menu: at [at] for a right-click, or from the bottom for a long press.
+  final void Function(Offset? at)? onMenu;
   final bool pinned;
   final bool selected;
   @override
@@ -172,8 +181,8 @@ class _Row extends StatelessWidget {
         borderRadius: BorderRadius.circular(6),
         child: InkWell(
           onTap: onTap,
-          onLongPress: onLongPress,
-          onSecondaryTap: onLongPress,
+          onLongPress: onMenu == null ? null : () => onMenu!(null),
+          onSecondaryTapDown: onMenu == null ? null : (d) => onMenu!(d.globalPosition),
           borderRadius: BorderRadius.circular(6),
           hoverColor: const Color(0x12FFFFFF),
           child: Padding(
@@ -195,4 +204,24 @@ class _Row extends StatelessWidget {
           ),
         ),
       );
+}
+
+/// Right-click / long-press on one of your playlists in the library list.
+void _playlistMenu(BuildContext context, LocalPlaylist p, Offset? at) {
+  final lib = App.lib;
+  final tracks = lib.tracksFor(p.trackIds);
+  showActions(context, position: at, actions: [
+    if (tracks.isNotEmpty) MenuAction(Icons.play_arrow_rounded, 'Play', () => App.player.playList(tracks, context: p.name, route: 'local:${p.id}')),
+    if (tracks.isNotEmpty) MenuAction(Icons.ios_share_rounded, 'Share', () => sharePlaylist(context, SharedPlaylist(p.name, tracks, description: p.description))),
+    MenuAction(Icons.edit_outlined, 'Rename', () async {
+      final n = await promptText(context, title: 'Rename playlist', initial: p.name);
+      if (n != null) lib.renamePlaylist(p.id, n);
+    }),
+    MenuAction(Icons.delete_outline_rounded, 'Delete playlist', () async {
+      if (await confirm(context, title: 'Delete “${p.name}”?', text: 'This can’t be undone.')) {
+        lib.deletePlaylist(p.id);
+        Nav.toast('Playlist deleted');
+      }
+    }),
+  ]);
 }
