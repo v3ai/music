@@ -4,6 +4,8 @@ An ad-free music player for **Android, Windows, macOS and Linux**, powered by Yo
 
 **Download: https://v3ai.github.io/music/**
 
+![music on the desktop: home feed, sidebar library and player bar](docs/screenshots/desktop-home.webp)
+
 It looks and works like a normal streaming app: home feed, search, albums, artists, playlists, Liked Songs, queue, shuffle and repeat, lyrics, guitar tabs and chords, and downloads. Music keeps playing with the screen off or the app in the background, with lock-screen, notification and headphone controls.
 
 - **No ads, no account, no server.** The app talks to YouTube Music directly from your device.
@@ -16,6 +18,23 @@ It looks and works like a normal streaming app: home feed, search, albums, artis
 - **Sleep timer**, **reshuffle** what's up next, and **artists you don't want to hear** kept out of autoplay and radio.
 - **Pick several songs** (long-press, or Ctrl/Shift-click) to queue, like, download or add them to a playlist at once.
 - **Guitar tabs and chords** from [Ultimate Guitar](https://www.ultimate-guitar.com): the best-rated tab or chord sheet for the song, with chord diagrams, capo and tuning, scrolling along as it plays, and moved to any key (chord names, diagrams and tab frets). The menu lists every version (tabs, chords, bass, ukulele), plus [Songsterr](https://www.songsterr.com) tabs that follow the song bar by bar (tap a bar to jump there, nudge the timing with − / +).
+
+## Screenshots
+
+| | |
+|---|---|
+| ![Search results with a top result, songs and artists](docs/screenshots/desktop-search.webp) | ![An album page with its track list](docs/screenshots/desktop-album.webp) |
+| Search | Albums, artists and playlists |
+| ![Now playing with the album cover and lyrics](docs/screenshots/desktop-np.webp) | ![Now playing with the chord sheet scrolling along](docs/screenshots/desktop-chords.webp) |
+| Now playing, with lyrics | Chords, scrolling along with the song |
+
+On a phone:
+
+<p>
+  <img src="docs/screenshots/phone-home.webp" width="260" alt="Home on a phone">
+  <img src="docs/screenshots/phone-np.webp" width="260" alt="Now playing on a phone">
+  <img src="docs/screenshots/phone-chords.webp" width="260" alt="Chords on a phone">
+</p>
 
 ## How it works
 
@@ -66,7 +85,9 @@ After each release, CI runs the Windows and macOS update steps against the publi
 
 ## Releasing
 
-Push a tag to build every platform on GitHub Actions and publish a release. The download page always points at the latest one.
+Every change to the app pushed to `main` is released automatically ([`auto-release.yml`](.github/workflows/auto-release.yml)): CI runs the analyzer and tests, tags the next version and builds and publishes every platform ([`release.yml`](.github/workflows/release.yml)). The download page always points at the latest one.
+
+Versions count up by one (1.4.0, 1.4.1, …). For a bigger step, set `version:` in [`app/pubspec.yaml`](app/pubspec.yaml) (e.g. `1.5.0`) and that's the next release. Each build takes its version from its tag.
 
 | platform | file | |
 |---|---|---|
@@ -79,9 +100,7 @@ Push a tag to build every platform on GitHub Actions and publish a release. The 
 
 `app/packaging/` has the installer scripts (`linux/build-appimage.sh`, `windows/music.iss`).
 
-```bash
-git tag v1.0.0 && git push origin v1.0.0
-```
+Pushing a tag by hand (`git tag v1.5.0 && git push origin v1.5.0`) still releases that commit.
 
 Android builds are signed with the key in the `MUSIC_KEYSTORE_BASE64` / `MUSIC_KEYSTORE_PASSWORD` repo secrets, so updates install over older versions. Local builds read `~/.config/music-signing/key.properties`. Keep a backup of that keystore. Without it, a future update can't install over the existing app.
 

@@ -528,7 +528,7 @@ class Ytm {
   static const _typeWords = {'Song', 'Video', 'Album', 'Single', 'EP', 'Playlist', 'Artist', 'Episode', 'Podcast', 'Profile', 'Station'};
   static final _durRe = RegExp(r'^(\d+:)*\d+:\d+$');
   static final _yearRe = RegExp(r'^\d{4}$');
-  static final _countRe = RegExp(r'\b(views?|plays?|songs?|tracks?|subscribers?|monthly audience|listeners?|episodes?)\b', caseSensitive: false);
+  static final _countRe = RegExp(r'\b(views?|plays?|likes?|songs?|tracks?|subscribers?|monthly audience|listeners?|episodes?)\b', caseSensitive: false);
 
   static _Runs _parseRuns(List runs) {
     final out = _Runs();
