@@ -48,11 +48,21 @@ Future<void> main(List<String> args) async {
   for (final id in tried) {
     final got = await step('stream $id', () async {
       final res = await client.send(http.Request('GET', proxy.urlFor(id))..headers['range'] = 'bytes=0-1048575');
-      var bytes = 0;
+      final body = <int>[];
       await for (final c in res.stream) {
-        bytes += c.length;
+        if (body.length < 2000000) body.addAll(c);
       }
-      if (res.statusCode >= 300 || bytes < 100000) throw 'HTTP ${res.statusCode}, $bytes bytes';
+      if (res.statusCode >= 300 || body.length < 100000) {
+        // what YouTube said, straight from the resolver
+        var why = String.fromCharCodes(body.take(300));
+        try {
+          await resolver.resolve(id, fresh: true);
+        } catch (e) {
+          why = '$e';
+        }
+        throw 'HTTP ${res.statusCode}: $why';
+      }
+      final bytes = body.length;
       return bytes;
     });
     if (got != null) played++;
