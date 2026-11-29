@@ -7,6 +7,7 @@ import '../../models.dart';
 import '../nav.dart';
 import '../theme.dart';
 import '../widgets.dart';
+import 'browse.dart';
 
 class SearchPage extends StatefulWidget {
   const SearchPage({super.key});
@@ -163,38 +164,44 @@ class _SearchPageState extends State<SearchPage> {
     ],
   );
 
+  // nothing typed: recent searches (if any), then moods and genres to browse
   Widget _recent(double pad) => Watch(
     player: false,
     builder: (_) {
-      final rs = App.lib.recentSearches;
-      if (rs.isEmpty) {
-        return const Message(icon: Icons.search_rounded, title: 'Play what you love', text: 'Search for artists, songs, albums and playlists.');
-      }
+      final rs = App.lib.recentSearches.take(5).toList();
       return ListView(
-        padding: EdgeInsets.symmetric(horizontal: pad - 8),
         children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(8, 8, 0, 4),
-            child: Row(
-              children: [
-                const Expanded(child: Text('Recent searches', style: titleM)),
-                TextButton(
-                  onPressed: App.lib.clearSearches,
-                  child: const Text('Clear', style: TextStyle(color: C.sub)),
-                ),
-              ],
-            ),
-          ),
-          for (final q in rs)
-            ListTile(
-              leading: const Icon(Icons.history_rounded, color: C.sub),
-              title: Text(q),
-              onTap: () => _use(q),
-              trailing: IconButton(
-                icon: const Icon(Icons.close_rounded, size: 18, color: C.sub),
-                onPressed: () => App.lib.removeSearch(q),
+          if (rs.isNotEmpty) ...[
+            Padding(
+              padding: EdgeInsets.fromLTRB(pad, 8, pad - 8, 0),
+              child: Row(
+                children: [
+                  const Expanded(child: Text('Recent searches', style: titleM)),
+                  TextButton(
+                    onPressed: App.lib.clearSearches,
+                    child: const Text('Clear', style: TextStyle(color: C.sub)),
+                  ),
+                ],
               ),
             ),
+            for (final q in rs)
+              Padding(
+                padding: EdgeInsets.symmetric(horizontal: pad - 8),
+                child: ListTile(
+                  dense: true,
+                  leading: const Icon(Icons.history_rounded, color: C.sub),
+                  title: Text(q, style: const TextStyle(fontSize: 15)),
+                  onTap: () => _use(q),
+                  trailing: IconButton(
+                    icon: const Icon(Icons.close_rounded, size: 18, color: C.sub),
+                    tooltip: 'Remove',
+                    onPressed: () => App.lib.removeSearch(q),
+                  ),
+                ),
+              ),
+            const SizedBox(height: 8),
+          ],
+          BrowseGrid(pad: pad),
         ],
       );
     },

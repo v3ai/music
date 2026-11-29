@@ -267,6 +267,33 @@ class Ytm {
         return Playlist(id: id, title: title, author: author, description: desc.isEmpty ? null : desc, art: _thumb(h), tracks: tracks);
       });
 
+  /// Moods and genres to browse, each with its color.
+  Future<List<Category>> categories() => _cached('moods', const Duration(hours: 12), () async {
+        final j = await it.browse('FEmusic_moods_and_genres');
+        final out = <Category>[];
+        _walk(j, (k, v) {
+          if (k != 'musicNavigationButtonRenderer') return;
+          final title = _text(v['buttonText']);
+          final params = nav(v, ['clickCommand', 'browseEndpoint', 'params']);
+          final color = nav(v, ['solid', 'leftStripeColor']);
+          if (title.isNotEmpty && params is String) out.add(Category(title, params, color is int ? color : 0xFF535353));
+        });
+        return out;
+      });
+
+  /// The playlists for a mood or genre, in shelves.
+  Future<List<Shelf>> category(String params) => _cached('mood:$params', const Duration(hours: 2), () async {
+        final j = await it.browse('FEmusic_moods_and_genres_category', params: params);
+        final shelves = <Shelf>[];
+        _walk(j, (k, v) {
+          if (k != 'musicCarouselShelfRenderer') return;
+          final title = _text(nav(v, ['header', 'musicCarouselShelfBasicHeaderRenderer', 'title']));
+          final items = _carouselItems(v);
+          if (title.isNotEmpty && items.isNotEmpty) shelves.add(Shelf(title, items));
+        });
+        return shelves;
+      });
+
   Future<List<Shelf>> home() => _cached('home', const Duration(minutes: 30), () async {
         var j = await it.browse('FEmusic_home');
         final shelves = <Shelf>[];

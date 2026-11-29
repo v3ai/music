@@ -216,6 +216,14 @@ class Shelf {
   const Shelf(this.title, this.items);
 }
 
+/// A mood or genre to browse (YouTube Music's "Moods & genres").
+class Category {
+  final String title;
+  final String params;
+  final int color; // ARGB
+  const Category(this.title, this.params, this.color);
+}
+
 class SearchResults {
   final Item? top;
   final List<Track> songs;

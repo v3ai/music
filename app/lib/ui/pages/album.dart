@@ -22,6 +22,7 @@ class AlbumPage extends StatelessWidget {
               SliverToBoxAdapter(
                 child: CollectionHeader(
                   art: (s) => Art(preview!.art, size: s, radius: 4, px: 800, shadow: true),
+                  cover: preview!.art,
                   kind: preview!.type,
                   title: preview!.title,
                 ),
@@ -38,6 +39,7 @@ class AlbumPage extends StatelessWidget {
             SliverToBoxAdapter(
               child: CollectionHeader(
                 art: (s) => Art(a.art, size: s, radius: 4, px: 800, shadow: true),
+                cover: a.art,
                 kind: a.type,
                 title: a.title,
                 // one paragraph, so a wrapped line never starts with a bullet

@@ -104,6 +104,14 @@ class _Quick extends StatelessWidget {
       tiles.add(_QuickTile(art: Art(s.item.art, size: 56, radius: 0, circle: false), title: s.item.label, onTap: () => Nav.open(s.item)));
     }
     final recent = lib.recentTracks(12);
+    // then the albums of what was played lately, up to eight tiles (two columns of four)
+    final albums = <String>{};
+    for (final t in lib.recentTracks(40)) {
+      if (tiles.length >= 8) break;
+      final a = t.album;
+      if (a?.id == null || a!.name.isEmpty || !albums.add(a.id!)) continue;
+      tiles.add(_QuickTile(art: TrackArt(t, size: 56, radius: 0), title: a.name, onTap: () => Nav.album(a.id!)));
+    }
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
       if (tiles.isNotEmpty)
         Padding(

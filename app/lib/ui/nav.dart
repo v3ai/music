@@ -4,6 +4,7 @@ import '../core/app.dart';
 import '../models.dart';
 import 'pages/album.dart';
 import 'pages/artist.dart';
+import 'pages/browse.dart';
 import 'pages/collection.dart';
 import 'pages/home.dart';
 import 'pages/library.dart';
@@ -54,6 +55,7 @@ class Nav {
   static void liked() => push(const CollectionPage(source: CollectionSource.liked()), 'liked');
   static void downloads() => push(const CollectionPage(source: CollectionSource.downloads()), 'downloads');
   static void settings() => push(const SettingsPage(), 'settings');
+  static void category(Category c) => push(CategoryPage(category: c), 'category:${c.params}');
 
   static void open(Item i) => switch (i) {
         AlbumCard a => album(a.id, a),

@@ -19,15 +19,41 @@ import traceback
 
 
 class Safari:
-    def __init__(self):
+    """Mobile Safari in an iOS simulator: the ones in $SIM_UDIDS are tried in turn (newest
+    iOS first; safaridriver can't always reach the newest)."""
+
+    def __init__(self, out):
+        import subprocess
         from selenium import webdriver
         from selenium.webdriver.safari.options import Options
-        o = Options()
-        o.set_capability('platformName', 'iOS')
-        o.set_capability('safari:useSimulator', True)
-        o.set_capability('safari:deviceType', 'iPhone')
-        self.d = webdriver.Safari(options=o)
-        self.d.set_page_load_timeout(60)
+        last = None
+        for u in [x for x in os.environ.get('SIM_UDIDS', '').split(',') if x] or [None]:
+            try:
+                if u:
+                    print('simulator', u, flush=True)
+                    subprocess.run(['xcrun', 'simctl', 'boot', u])
+                    subprocess.run(['xcrun', 'simctl', 'bootstatus', u, '-b'], timeout=600, capture_output=True)
+                    subprocess.run(['xcrun', 'simctl', 'launch', u, 'com.apple.mobilesafari'])
+                    time.sleep(5)
+                o = Options()
+                o.set_capability('platformName', 'iOS')
+                o.set_capability('safari:useSimulator', True)
+                if u:
+                    o.set_capability('safari:deviceUDID', u)
+                else:
+                    o.set_capability('safari:deviceType', 'iPhone')
+                self.d = webdriver.Safari(options=o)
+                self.d.set_page_load_timeout(60)
+                if u:
+                    open(f'{out}/udid.txt', 'w').write(u)
+                print('connected:', json.dumps(self.d.capabilities)[:400], flush=True)
+                return
+            except Exception as e:
+                last = e
+                print('  couldn’t connect:', str(e).splitlines()[0][:300], flush=True)
+                if u:
+                    subprocess.run(['xcrun', 'simctl', 'shutdown', u])
+        raise last
 
     def go(self, url):
         self.d.get(url)
@@ -82,6 +108,7 @@ class Chrome:
         self.call('Emulation.setDeviceMetricsOverride', width=w, height=h, deviceScaleFactor=3, mobile=True)
         self.call('Emulation.setTouchEmulationEnabled', enabled=True, maxTouchPoints=5)
         self.call('Emulation.setUserAgentOverride', userAgent='Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1')
+        time.sleep(1.5)  # the page lays itself out again at this size
 
     def call(self, method, **params):
         self.n += 1
@@ -135,7 +162,7 @@ class Failed(Exception):
 def main():
     kind, base, user, password, out = sys.argv[1:6]
     os.makedirs(out, exist_ok=True)
-    d = Safari() if kind == 'safari' else Chrome()
+    d = Safari(out) if kind == 'safari' else Chrome()
     steps, n = [], [0]
 
     def test(cmd, arg=''):

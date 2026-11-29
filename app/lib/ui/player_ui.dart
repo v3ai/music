@@ -9,6 +9,7 @@ import '../core/app.dart';
 import '../core/library.dart';
 import '../core/player.dart';
 import '../models.dart';
+import 'art_color.dart';
 import 'nav.dart';
 import 'tabs_view.dart';
 import 'theme.dart';
@@ -279,8 +280,11 @@ class MiniPlayer extends StatelessWidget {
               },
               child: ClipRRect(
                 borderRadius: BorderRadius.circular(8),
-                child: Container(
-                  color: const Color(0xFF2B2B2B),
+                child: ArtTint(
+                  App.art.artFor(t),
+                  fallback: const Color(0xFF2B2B2B),
+                  builder: (_, c) => Container(
+                  color: Color.lerp(c, Colors.black, .25),
                   child: Column(mainAxisSize: MainAxisSize.min, children: [
                     Padding(
                       padding: const EdgeInsets.fromLTRB(8, 8, 4, 6),
@@ -307,10 +311,17 @@ class MiniPlayer extends StatelessWidget {
                       builder: (_, _) {
                         final d = p.duration.inMilliseconds;
                         final pos = (p.audio.audioSource == null ? p.restoredPosition : p.position).inMilliseconds;
-                        return LinearProgressIndicator(value: d <= 0 ? 0 : (pos / d).clamp(0, 1), minHeight: 2, backgroundColor: const Color(0x33FFFFFF), color: Colors.white);
+                        return Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 8),
+                          child: ClipRRect(
+                            borderRadius: BorderRadius.circular(1),
+                            child: LinearProgressIndicator(value: d <= 0 ? 0 : (pos / d).clamp(0, 1), minHeight: 2, backgroundColor: const Color(0x40FFFFFF), color: Colors.white),
+                          ),
+                        );
                       },
                     ),
                   ]),
+                ),
                 ),
               ),
             ),
@@ -343,8 +354,34 @@ class NowPlaying extends StatefulWidget {
   State<NowPlaying> createState() => _NowPlayingState();
 }
 
-class _NowPlayingState extends State<NowPlaying> {
+class _NowPlayingState extends State<NowPlaying> with SingleTickerProviderStateMixin {
   late String _panel = widget.panel;
+
+  // pulled down this far (follows the finger; let go far or fast enough and it closes)
+  double _pull = 0, _pullFrom = 0;
+  late final AnimationController _back = AnimationController(vsync: this, duration: const Duration(milliseconds: 220))
+    ..addListener(() => setState(() => _pull = _pullFrom * (1 - Curves.easeOut.transform(_back.value))));
+
+  @override
+  void dispose() {
+    _back.dispose();
+    super.dispose();
+  }
+
+  Widget _pullToClose(Widget child) => GestureDetector(
+        behavior: HitTestBehavior.translucent,
+        onVerticalDragStart: (_) => _back.stop(),
+        onVerticalDragUpdate: (d) => setState(() => _pull = (_pull + d.delta.dy).clamp(0, 2000)),
+        onVerticalDragEnd: (d) {
+          if (_pull > 140 || (d.primaryVelocity ?? 0) > 700) {
+            Navigator.of(context).maybePop();
+          } else {
+            _pullFrom = _pull;
+            _back.forward(from: 0);
+          }
+        },
+        child: child,
+      );
 
   @override
   Widget build(BuildContext context) {
@@ -361,12 +398,15 @@ class _NowPlayingState extends State<NowPlaying> {
         }
         final t = App.art.upgrade(t0);
         final wide = MediaQuery.sizeOf(context).width >= 1000;
-        return Scaffold(
-          backgroundColor: C.bg,
-          body: Stack(fit: StackFit.expand, children: [
-            _Backdrop(t),
-            SafeArea(child: wide ? _wide(context, t) : _narrow(context, t)),
-          ]),
+        return Transform.translate(
+          offset: Offset(0, _pull),
+          child: Scaffold(
+            backgroundColor: C.bg,
+            body: Stack(fit: StackFit.expand, children: [
+              _Backdrop(t),
+              SafeArea(child: wide ? _wide(context, t) : _narrow(context, t)),
+            ]),
+          ),
         );
       },
     );
@@ -481,10 +521,10 @@ class _NowPlayingState extends State<NowPlaying> {
           }),
         ),
     };
-    return Padding(
+    final page = Padding(
       padding: const EdgeInsets.fromLTRB(16, 4, 16, 12),
       child: Column(children: [
-        _head(context, t),
+        _panel == 'art' ? _head(context, t) : _pullToClose(_head(context, t)),
         const SizedBox(height: 16),
         Expanded(child: Padding(padding: const EdgeInsets.symmetric(horizontal: 8), child: stage)),
         const SizedBox(height: 20),
@@ -497,6 +537,8 @@ class _NowPlayingState extends State<NowPlaying> {
         Padding(padding: const EdgeInsets.symmetric(horizontal: 4), child: _bottomActions(t, volume: true, slider: false)),
       ]),
     );
+    // on the cover, pull anywhere; lyrics and the queue scroll, so there only the top
+    return _panel == 'art' ? _pullToClose(page) : page;
   }
 
   Widget _wide(BuildContext context, Track t) {
@@ -540,22 +582,24 @@ class _NowPlayingState extends State<NowPlaying> {
   }
 }
 
-/// Blurred, darkened album art behind the now-playing screen.
+/// The cover's color behind the now-playing screen, darkening towards the bottom.
 class _Backdrop extends StatelessWidget {
   const _Backdrop(this.t);
   final Track t;
   @override
-  Widget build(BuildContext context) => Stack(fit: StackFit.expand, children: [
-        ImageFiltered(
-          imageFilter: ui.ImageFilter.blur(sigmaX: 70, sigmaY: 70, tileMode: TileMode.decal),
-          child: Opacity(opacity: .55, child: TrackArt(t, size: 600, radius: 0, px: 240)),
-        ),
-        const DecoratedBox(
+  Widget build(BuildContext context) => ArtTint(
+        App.art.artFor(t),
+        builder: (_, c) => DecoratedBox(
           decoration: BoxDecoration(
-            gradient: LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [Color(0x99000000), Color(0xE6000000), C.bg]),
+            gradient: LinearGradient(
+              begin: Alignment.topCenter,
+              end: Alignment.bottomCenter,
+              colors: [c, Color.lerp(c, Colors.black, .45)!, Color.lerp(c, Colors.black, .8)!],
+              stops: const [0, .55, 1],
+            ),
           ),
         ),
-      ]);
+      );
 }
 
 // ---------------------------------------------------------------- lyrics

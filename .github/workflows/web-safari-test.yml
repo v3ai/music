@@ -22,16 +22,20 @@ jobs:
         run: |
           cd app && flutter pub get && flutter build web --release --no-web-resources-cdn
           cd ../server && dart pub get && dart compile exe bin/music_server.dart -o "$RUNNER_TEMP/music-server"
-      - name: Start a simulator
+      - name: Simulators to try (an iPhone on each iOS version, newest first)
         run: |
-          udid=$(xcrun simctl list devices available -j | python3 -c '
-          import json, sys
-          devs = [d for rt, ds in json.load(sys.stdin)["devices"].items() if "iOS" in rt for d in ds if d["name"].startswith("iPhone")]
-          print(devs[-1]["udid"])')
-          echo "UDID=$udid" >> "$GITHUB_ENV"
-          xcrun simctl list devices | grep "$udid"
-          xcrun simctl boot "$udid"
-          xcrun simctl bootstatus "$udid" -b
+          xcrun simctl list runtimes
+          ids=$(xcrun simctl list devices available -j | python3 -c '
+          import json, sys, re
+          rts = json.load(sys.stdin)["devices"]
+          def ver(rt): return [int(x) for x in re.findall(r"\d+", rt.split("iOS")[-1])]
+          out = []
+          for rt in sorted((r for r in rts if "iOS" in r), key=ver, reverse=True):
+              ph = [d for d in rts[rt] if d["name"].startswith("iPhone")]
+              if ph: out.append(ph[-1]["udid"])
+          print(",".join(out))')
+          echo "SIM_UDIDS=$ids" >> "$GITHUB_ENV"
+          echo "$ids"
       - name: WARP (YouTube refuses cloud machines) and music-server
         working-directory: ${{ runner.temp }}
         run: |
@@ -57,7 +61,7 @@ jobs:
       - name: The whole phone screen, and logs
         if: always()
         run: |
-          xcrun simctl io "$UDID" screenshot out/zz-device.png || true
+          [ -f out/udid.txt ] && xcrun simctl io "$(cat out/udid.txt)" screenshot out/zz-device.png || true
           cp "$RUNNER_TEMP/server.log" out/ 2>/dev/null || true
       - uses: actions/upload-artifact@v4
         if: always()

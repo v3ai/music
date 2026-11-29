@@ -48,15 +48,21 @@ class Player extends ChangeNotifier {
   }
 
   Track? get current => index >= 0 && index < queue.length ? queue[index] : null;
-  bool get playing => audio.playing;
+  /// While a song is loading, whether it will play when it's ready (what the last
+  /// tap on play/pause asked for); otherwise whether it's playing.
+  bool get playing => _switching ? _wantPlay : audio.playing;
   bool get loading => audio.processingState == ProcessingState.loading || audio.processingState == ProcessingState.buffering;
-  Duration get position => audio.position;
+  // (the audio element still reports the last song's position until the next one loads)
+  Duration get position => _switching ? (_switchingAt ?? Duration.zero) : audio.position;
   Duration get duration => audio.duration ?? Duration(seconds: current?.duration ?? 0);
   Stream<Duration> get positionStream => audio.positionStream;
   List<Track> get upNext => index + 1 < queue.length ? queue.sublist(index + 1) : const [];
   bool isUserQueued(String id) => _userIds.contains(id);
 
-  int _loadSeq = 0;
+  int _loadSeq = 0, _loadedSeq = 0;
+  bool _wantPlay = false;
+  Duration? _switchingAt;
+  bool get _switching => _loadSeq != _loadedSeq;
   int _attempt = 0;
   Timer? _saveTimer;
 
@@ -188,6 +194,13 @@ class Player extends ChangeNotifier {
 
   Future<void> toggle() async {
     if (current == null) return;
+    if (_switching) {
+      // still loading: remember the choice for when it's ready
+      _wantPlay = !_wantPlay;
+      if (!_wantPlay) audio.pause();
+      notifyListeners();
+      return;
+    }
     if (playing) {
       await pause();
     } else {
@@ -197,6 +210,8 @@ class Player extends ChangeNotifier {
 
   Future<void> play() async {
     if (current == null) return;
+    _wantPlay = true;
+    if (_switching) return notifyListeners();
     if (audio.audioSource == null || audio.processingState == ProcessingState.idle) {
       final at = _restorePosition ?? audio.position;
       _restorePosition = null;
@@ -208,6 +223,8 @@ class Player extends ChangeNotifier {
   }
 
   Future<void> pause() async {
+    _wantPlay = false;
+    if (_switching) notifyListeners();
     await audio.pause();
     _saveState();
   }
@@ -393,6 +410,8 @@ class Player extends ChangeNotifier {
     final t = current;
     if (t == null) return;
     final seq = ++_loadSeq;
+    _wantPlay = autoplayNow;
+    _switchingAt = startAt;
     _attempt = attempt;
     lib.remember([t]);
     handler.sync(mediaChanged: true);
@@ -401,13 +420,16 @@ class Player extends ChangeNotifier {
       final source = AudioSource.uri(proxy.urlFor(t.id, attempt: attempt));
       await audio.setAudioSource(source, initialPosition: startAt, preload: true);
       if (seq != _loadSeq) return;
-      if (autoplayNow) audio.play();
+      _loadedSeq = seq;
+      if (_wantPlay) audio.play();
+      notifyListeners();
       if (attempt == 0) lib.played(t);
       _attempt = 0;
     } on PlayerInterruptedException {
       return;
     } catch (e) {
       if (seq != _loadSeq) return;
+      _loadedSeq = seq;
       _onError(e);
       return;
     }

@@ -49,7 +49,7 @@ class CollectionPage extends StatelessWidget {
             loading: s.preview == null
                 ? null
                 : PageScaffold(slivers: [
-                    SliverToBoxAdapter(child: CollectionHeader(art: (z) => Art(s.preview!.art, size: z, px: 800, shadow: true), kind: 'Playlist', title: s.preview!.title)),
+                    SliverToBoxAdapter(child: CollectionHeader(art: (z) => Art(s.preview!.art, size: z, px: 800, shadow: true), cover: s.preview!.art, kind: 'Playlist', title: s.preview!.title)),
                     const SliverToBoxAdapter(child: Loading()),
                   ]),
             builder: (c, p) => _Remote(p),
@@ -77,6 +77,7 @@ class _Remote extends StatelessWidget {
         SliverToBoxAdapter(
           child: CollectionHeader(
             art: (s) => Art(p.art, size: s, px: 800, shadow: true),
+            cover: p.art,
             kind: 'Playlist',
             title: p.title,
             description: p.description,
@@ -128,6 +129,7 @@ class _Local extends StatelessWidget {
       SliverToBoxAdapter(
         child: CollectionHeader(
           art: (s) => Mosaic(lib.playlistCovers(p), size: s),
+          cover: lib.playlistCovers(p).firstOrNull,
           kind: 'Playlist',
           title: p.name,
           description: p.description,

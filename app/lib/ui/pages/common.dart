@@ -1,19 +1,24 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/app.dart';
+import '../../core/env.dart';
 import '../../core/library.dart';
 import '../../models.dart';
+import '../art_color.dart';
 import '../theme.dart';
 import '../widgets.dart';
 
 /// Big artwork + title header used by albums and playlists.
 class CollectionHeader extends StatelessWidget {
-  const CollectionHeader({super.key, required this.art, required this.kind, required this.title, this.meta, this.description});
+  const CollectionHeader({super.key, required this.art, required this.kind, required this.title, this.meta, this.description, this.cover});
   final Widget Function(double size) art;
   final String kind;
   final String title;
   final Widget? meta;
   final String? description;
+
+  /// The cover whose color the top of the page takes on.
+  final String? cover;
 
   @override
   Widget build(BuildContext context) {
@@ -49,9 +54,13 @@ class CollectionHeader extends StatelessWidget {
         left: 0,
         right: 0,
         top: 0,
-        height: 180 + top,
-        child: DecoratedBox(
-          decoration: BoxDecoration(gradient: LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [const Color(0xFF3A3A3A), page])),
+        // (taller in the web app, where it can't be cut off)
+        height: (isWeb && !wide ? 360 : 180) + top,
+        child: ArtTint(
+          cover,
+          builder: (_, c) => DecoratedBox(
+            decoration: BoxDecoration(gradient: LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [c, page])),
+          ),
         ),
       ),
       Padding(padding: EdgeInsets.fromLTRB(wide ? 24 : 16, top + (wide ? 56 : 52), wide ? 24 : 16, 16), child: content),
