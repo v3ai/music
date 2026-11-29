@@ -115,7 +115,7 @@ class _ToggleButton extends StatelessWidget {
           height: size,
           child: p.loading && p.playing
               ? Padding(padding: EdgeInsets.all(size * .3), child: const CircularProgressIndicator(strokeWidth: 2.2, color: Colors.black))
-              : Icon(p.playing ? Icons.pause_rounded : Icons.play_arrow_rounded, color: Colors.black, size: size * .6),
+              : Icon(p.playing ? Icons.pause_rounded : Icons.play_arrow_rounded, color: Colors.black, size: size * .6, semanticLabel: p.playing ? 'Pause' : 'Play'),
         ),
       ),
     );
@@ -297,7 +297,7 @@ class MiniPlayer extends StatelessWidget {
                         LikeButton(t, size: 24),
                         IconButton(
                           onPressed: p.toggle,
-                          icon: Icon(p.playing ? Icons.pause_rounded : Icons.play_arrow_rounded, size: 32),
+                          icon: Icon(p.playing ? Icons.pause_rounded : Icons.play_arrow_rounded, size: 32, semanticLabel: p.playing ? 'Pause' : 'Play'),
                           tooltip: p.playing ? 'Pause' : 'Play',
                         ),
                       ]),

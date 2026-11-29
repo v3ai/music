@@ -152,7 +152,7 @@ class PlayCircle extends StatelessWidget {
           child: SizedBox(
             width: size,
             height: size,
-            child: Icon(playing ? Icons.pause_rounded : Icons.play_arrow_rounded, color: Colors.black, size: size * .55),
+            child: Icon(playing ? Icons.pause_rounded : Icons.play_arrow_rounded, color: Colors.black, size: size * .55, semanticLabel: playing ? 'Pause' : 'Play'),
           ),
         ),
       );

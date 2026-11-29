@@ -29,6 +29,19 @@
 <body>
   <div id="loading"><img src="icons/Icon-192.png" alt="Loading"></div>
   <script>
+    // automated tests (?test): remember what the audio player loads, and any errors
+    if (/[?&]test\b/.test(location.search)) {
+      window.__audioSrcs = []; window.__consoleErrors = [];
+      var d = Object.getOwnPropertyDescriptor(HTMLMediaElement.prototype, 'src');
+      Object.defineProperty(HTMLMediaElement.prototype, 'src', {
+        get: function () { return d.get.call(this); },
+        set: function (v) { window.__audioSrcs.push(String(v)); d.set.call(this, v); }
+      });
+      var ce = console.error;
+      console.error = function () { window.__consoleErrors.push([].join.call(arguments, ' ')); ce.apply(console, arguments); };
+      window.addEventListener('error', function (e) { window.__consoleErrors.push(String(e.message)); });
+    }
+
     // a shared playlist link (…/playlist#…): keep it for the app before Flutter
     // takes over the address
     if (location.pathname.indexOf('/playlist') === 0 && location.hash.length > 10) {

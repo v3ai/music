@@ -169,3 +169,35 @@ Future<String?> signedInAs() async {
 void signOut() {
   BrowserClient().post(serverUrl('logout'), headers: {'x-music': '1'}).whenComplete(() => web.window.location.assign('/login')).ignore();
 }
+
+/// The space the notch, status bar and home bar take (CSS env(safe-area-inset-*)):
+/// Flutter's web engine doesn't pass it on, so the app would draw under them when
+/// opened from the home screen. (top, right, bottom, left)
+(double, double, double, double) safeInsets() {
+  var probe = web.document.getElementById('safe-area-probe') as web.HTMLElement?;
+  if (probe == null) {
+    probe = web.document.createElement('div') as web.HTMLElement
+      ..id = 'safe-area-probe'
+      ..setAttribute(
+          'style',
+          'position:fixed;left:0;top:0;width:0;height:0;visibility:hidden;pointer-events:none;'
+              'padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)');
+    web.document.body!.append(probe);
+  }
+  final s = web.window.getComputedStyle(probe);
+  double px(String v) => double.tryParse(v.replaceAll('px', '')) ?? 0;
+  return (px(s.paddingTop), px(s.paddingRight), px(s.paddingBottom), px(s.paddingLeft));
+}
+
+/// Calls [f] when the window changes size or the phone turns.
+void onResize(void Function() f) {
+  web.window.addEventListener('resize', ((web.Event _) => f()).toJS);
+  web.window.addEventListener('orientationchange', ((web.Event _) => f()).toJS);
+}
+
+@JS('musicTest')
+external set _musicTest(JSFunction f);
+
+void exposeTest(String Function(String cmd, String arg) handler) {
+  _musicTest = ((JSString cmd, JSString? arg) => handler(cmd.toDart, arg?.toDart ?? '').toJS).toJS;
+}

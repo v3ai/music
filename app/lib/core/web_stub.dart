@@ -29,3 +29,12 @@ void webDownload(String name, String text) {}
 Future<String?> signedInAs() async => null;
 
 void signOut() {}
+
+/// The space the notch and home bar take (web app only). (top, right, bottom, left)
+(double, double, double, double) safeInsets() => (0, 0, 0, 0);
+
+/// Calls [f] when the window changes size (web app only).
+void onResize(void Function() f) {}
+
+/// For automated tests of the web app.
+void exposeTest(String Function(String cmd, String arg) handler) {}
