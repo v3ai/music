@@ -479,6 +479,26 @@ class _TrackTileState extends State<TrackTile> {
 
 // ---------------------------------------------------------------- cards
 
+const _cardTitle = TextStyle(fontWeight: FontWeight.w600, fontSize: 14.5);
+
+/// How tall [ItemCard]s are: the cover, then a title and two lines under it, measured
+/// in this device's font (iPhone's is taller than Android's) and text size.
+double cardHeight(BuildContext context, double width) {
+  double line(TextStyle s) {
+    final tp = TextPainter(
+      text: TextSpan(text: 'Ag', style: DefaultTextStyle.of(context).style.merge(s)),
+      textDirection: TextDirection.ltr,
+      textScaler: MediaQuery.textScalerOf(context),
+      maxLines: 1,
+    )..layout();
+    final h = tp.height;
+    tp.dispose();
+    return h;
+  }
+
+  return width + 8 + line(_cardTitle) + 2 + 2 * line(subtle) + 1;
+}
+
 class ItemCard extends StatefulWidget {
   const ItemCard(this.item, {super.key, this.width = 160, this.subtitle});
   final Item item;
@@ -533,7 +553,7 @@ class _ItemCardState extends State<ItemCard> {
                     ),
                 ]),
                 const SizedBox(height: 8),
-                Text(i.label, maxLines: 1, overflow: TextOverflow.ellipsis, textAlign: isArtist ? TextAlign.center : TextAlign.start, style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 14.5)),
+                Text(i.label, maxLines: 1, overflow: TextOverflow.ellipsis, textAlign: isArtist ? TextAlign.center : TextAlign.start, style: _cardTitle),
                 const SizedBox(height: 2),
                 Text(_subtitle(i), maxLines: 2, overflow: TextOverflow.ellipsis, textAlign: isArtist ? TextAlign.center : TextAlign.start, style: subtle),
               ]),
@@ -583,7 +603,7 @@ class ShelfRow extends StatelessWidget {
         _QuickPicks(items.cast<Track>(), title: title)
       else
         SizedBox(
-          height: w + 62,
+          height: cardHeight(context, w),
           child: ListView.separated(
             scrollDirection: Axis.horizontal,
             padding: EdgeInsets.symmetric(horizontal: wide ? 18 : 10),

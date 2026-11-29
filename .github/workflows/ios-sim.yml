@@ -27,11 +27,13 @@ jobs:
           echo "UDID=$udid" >> "$GITHUB_ENV"
           xcrun simctl boot "$udid"
           xcrun simctl bootstatus "$udid" -b
+          open -a Simulator --args -CurrentDeviceUDID "$udid"  # its window, for key presses
+          sleep 5
       - name: Play, then open a shared playlist
         run: |
           mkdir -p out
           xcrun simctl install "$UDID" build/ios/iphonesimulator/Runner.app
-          SIMCTL_CHILD_MUSIC_TEST_PLAY=dQw4w9WgXcQ xcrun simctl launch "$UDID" io.github.v3ai.music
+          SIMCTL_CHILD_MUSIC_TEST_PLAY=dQw4w9WgXcQ xcrun simctl launch --console-pty "$UDID" io.github.v3ai.music > out/console.log 2>&1 &
           sleep 45
           xcrun simctl io "$UDID" screenshot out/1-playing.png
           pgrep -f Runner.app > /dev/null || { echo "::error::the app isn't running"; exit 1; }
@@ -42,6 +44,9 @@ jobs:
           raw = c.compress(json.dumps(d).encode()) + c.flush()
           print("v3ai-music://playlist#" + base64.urlsafe_b64encode(raw).decode().rstrip("="))')
           xcrun simctl openurl "$UDID" "$link"
+          sleep 3
+          # iOS asks "Open in music?"; Return picks Open
+          osascript -e 'tell application "Simulator" to activate' -e 'delay 1' -e 'tell application "System Events" to key code 36' || true
           sleep 10
           xcrun simctl io "$UDID" screenshot out/2-link.png
           pgrep -f Runner.app > /dev/null || { echo "::error::the app quit after the link"; exit 1; }

@@ -94,7 +94,10 @@ class App {
     // for automated tests: start playing a song as soon as the app opens
     // (a video id, or "q:" and something to search for)
     final test = Platform.environment['MUSIC_TEST_PLAY'];
-    if (test != null && test.isNotEmpty) _testPlay(test).ignore();
+    if (test != null && test.isNotEmpty) {
+      stderr.writeln('music: test play $test');
+      _testPlay(test).ignore();
+    }
   }
 
   static Future<void> _testPlay(String what) async {
