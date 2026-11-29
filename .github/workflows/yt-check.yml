@@ -1,0 +1,39 @@
+# Does YouTube Music work from a cloud machine? Runs the app's own browsing, search
+# and streaming code (app/tool/yt_check.dart) on GitHub's servers (Microsoft Azure),
+# a stand-in for a VPS. Run it by hand; `rounds` repeats it to see whether YouTube
+# starts refusing after a while.
+name: YouTube check from the cloud
+on:
+  workflow_dispatch:
+    inputs:
+      songs: { description: songs per round, default: '15' }
+      rounds: { description: rounds, default: '3' }
+  push:
+    branches: [main]
+    paths: ['.github/workflows/yt-check.yml']
+
+jobs:
+  check:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.os }}
+    defaults: { run: { working-directory: app } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with: { channel: stable, cache: true }
+      - run: flutter pub get
+      - run: curl -s https://ipinfo.io/org; echo
+      - name: Check
+        run: |
+          fails=0
+          for r in $(seq 1 "${{ inputs.rounds || 3 }}"); do
+            echo "::group::round $r"
+            dart run tool/yt_check.dart "${{ inputs.songs || 15 }}" || fails=$((fails+1))
+            echo "::endgroup::"
+            sleep 20
+          done
+          echo "$fails rounds had failures"
+          [ $fails = 0 ]
