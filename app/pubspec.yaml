@@ -112,3 +112,8 @@ flutter:
   #
   # For details regarding fonts from package dependencies,
   # see https://flutter.dev/to/font-from-package
+
+dependency_overrides:
+  # fixes the web app replaying the first song (see third_party/just_audio_web/README.md)
+  just_audio_web:
+    path: third_party/just_audio_web
