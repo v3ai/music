@@ -354,7 +354,7 @@ class Updater extends ChangeNotifier {
 
 /// Open a web page in the default browser.
 Future<void> openUrl(String url) async {
-  if (Platform.isAndroid) {
+  if (Platform.isAndroid || Platform.isIOS) {
     await Updater._channel.invokeMethod('open', {'url': url});
   } else if (Platform.isWindows) {
     await Process.run('rundll32', ['url.dll,FileProtocolHandler', url]);

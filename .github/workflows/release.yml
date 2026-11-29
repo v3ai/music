@@ -109,10 +109,30 @@ jobs:
       - uses: actions/upload-artifact@v4
         with: { name: macos, path: music-macos.dmg }
 
+  ios:
+    runs-on: macos-latest
+    # new: if the iPhone build breaks, the other platforms still ship
+    continue-on-error: true
+    defaults: { run: { working-directory: app } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with: { channel: stable, cache: true }
+      - run: flutter build ios --release --no-codesign $(sh ../.github/version-args.sh)
+      # Unsigned: each person signs it with their own Apple ID when they sideload it
+      # (AltStore, SideStore, Sideloadly).
+      - name: Package
+        run: |
+          mkdir -p ipa/Payload
+          cp -R build/ios/iphoneos/Runner.app ipa/Payload/
+          (cd ipa && zip -qry ../../music-ios.ipa Payload)
+      - uses: actions/upload-artifact@v4
+        with: { name: ios, path: music-ios.ipa }
+
   release:
     # a manual run only builds (to check every platform compiles); tags publish
     if: github.ref_type == 'tag'
-    needs: [android, linux, windows, macos]
+    needs: [android, linux, windows, macos, ios]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/download-artifact@v4
@@ -123,7 +143,7 @@ jobs:
           TAG: ${{ github.ref_type == 'tag' && github.ref_name || format('build-{0}', github.run_number) }}
         run: |
           gh release create "$TAG" dist/* --repo "$GITHUB_REPOSITORY" --title "music $TAG" \
-            --notes "Downloads for Android, Windows, macOS and Linux. See https://v3ai.github.io/music/ for install steps." \
+            --notes "Downloads for Android, Windows, macOS, Linux and iPhone (sideload). See https://v3ai.github.io/music/ for install steps." \
             $([ "$GITHUB_REF_TYPE" = tag ] || echo --prerelease)
 
   # Install from the published apt repository on clean machines and make sure the app starts.

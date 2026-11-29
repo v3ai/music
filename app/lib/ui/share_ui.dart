@@ -14,6 +14,9 @@ import 'theme.dart';
 import 'widgets.dart';
 
 const _android = MethodChannel('music/update');
+/// Android and iPhone: files go through the system's share sheet and pickers.
+bool get _phone => Platform.isAndroid || Platform.isIOS;
+
 const _json = XTypeGroup(label: 'JSON', extensions: ['json'], mimeTypes: ['application/json'], uniformTypeIdentifiers: ['public.json']);
 
 ButtonStyle get _primary => FilledButton.styleFrom(backgroundColor: Colors.white, foregroundColor: Colors.black, shape: const StadiumBorder());
@@ -57,9 +60,9 @@ Future<void> sharePlaylist(BuildContext context, SharedPlaylist p) async {
             Navigator.pop(c);
             await _saveFile(p);
           },
-          child: Text(Platform.isAndroid ? 'Send file' : 'Save file', style: const TextStyle(color: C.text, fontWeight: FontWeight.w600)),
+          child: Text(_phone ? 'Send file' : 'Save file', style: const TextStyle(color: C.text, fontWeight: FontWeight.w600)),
         ),
-        if (Platform.isAndroid)
+        if (_phone)
           FilledButton(
             style: _primary,
             onPressed: () {
@@ -97,7 +100,7 @@ Future<File> _temp(String name, String text) async {
 
 Future<void> _saveFile(SharedPlaylist p) async {
   try {
-    if (Platform.isAndroid) {
+    if (_phone) {
       final f = await _temp(p.fileName, p.toFile());
       await _android.invokeMethod('share', {'path': f.path, 'mime': 'application/json', 'subject': p.name});
       return;
@@ -112,7 +115,7 @@ Future<void> _saveFile(SharedPlaylist p) async {
 /// Ask where to save a file, and save it there. Returns the file's name, or null if
 /// the user cancelled.
 Future<String?> saveTextFile(String name, String text) async {
-  if (Platform.isAndroid) {
+  if (_phone) {
     final f = await _temp(name, text);
     return await _android.invokeMethod<bool>('saveAs', {'path': f.path, 'name': name, 'mime': 'application/json'}) == true ? name : null;
   }

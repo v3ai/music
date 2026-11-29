@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:io' show Platform;
 
 import 'dart:ui' as ui;
 
@@ -440,7 +439,7 @@ class _NowPlayingState extends State<NowPlaying> {
       const SizedBox(width: 8),
       IconBtn(Icons.queue_music_rounded, size: 24, active: _panel == 'queue', dot: _panel == 'queue', tooltip: 'Queue', onTap: () => setState(() => _panel = _panel == 'queue' ? 'art' : 'queue')),
       // computers have no volume buttons on the side
-      if (volume && !Platform.isAndroid) ...[const SizedBox(width: 8), _Volume(slider: slider)],
+      if (volume && App.isDesktop) ...[const SizedBox(width: 8), _Volume(slider: slider)],
     ];
 
   /// Big screens: the controls in the middle, the other buttons either side of them,

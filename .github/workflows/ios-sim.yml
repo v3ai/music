@@ -1,0 +1,53 @@
+# Runs the iPhone app in the iOS simulator: starts it playing a song, opens a shared
+# playlist link, and keeps screenshots and the app's log as artifacts.
+# (The simulator can't check background audio or the lock screen; a real phone can.)
+name: iPhone simulator test
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['app/ios/**', '.github/workflows/ios-sim.yml']
+
+jobs:
+  simulator:
+    runs-on: macos-latest
+    timeout-minutes: 45
+    defaults: { run: { working-directory: app } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with: { channel: stable, cache: true }
+      - run: flutter build ios --simulator --debug
+      - name: Start a simulator
+        run: |
+          udid=$(xcrun simctl list devices available -j | python3 -c '
+          import json, sys
+          devs = [d for rt, ds in json.load(sys.stdin)["devices"].items() if "iOS" in rt for d in ds if d["name"].startswith("iPhone")]
+          print(devs[-1]["udid"])')
+          echo "UDID=$udid" >> "$GITHUB_ENV"
+          xcrun simctl boot "$udid"
+          xcrun simctl bootstatus "$udid" -b
+      - name: Play, then open a shared playlist
+        run: |
+          mkdir -p out
+          xcrun simctl install "$UDID" build/ios/iphonesimulator/Runner.app
+          SIMCTL_CHILD_MUSIC_TEST_PLAY=dQw4w9WgXcQ xcrun simctl launch "$UDID" io.github.v3ai.music
+          sleep 45
+          xcrun simctl io "$UDID" screenshot out/1-playing.png
+          pgrep -f Runner.app > /dev/null || { echo "::error::the app isn't running"; exit 1; }
+          link=$(python3 -c '
+          import json, zlib, base64
+          d = {"v": 1, "n": "Road trip", "d": "for the car", "t": [["dQw4w9WgXcQ", "Never Gonna Give You Up", "Rick Astley", 213], ["fJ9rUzIMcZQ", "Bohemian Rhapsody", "Queen", 355]]}
+          c = zlib.compressobj(9, zlib.DEFLATED, -15)
+          raw = c.compress(json.dumps(d).encode()) + c.flush()
+          print("v3ai-music://playlist#" + base64.urlsafe_b64encode(raw).decode().rstrip("="))')
+          xcrun simctl openurl "$UDID" "$link"
+          sleep 10
+          xcrun simctl io "$UDID" screenshot out/2-link.png
+          pgrep -f Runner.app > /dev/null || { echo "::error::the app quit after the link"; exit 1; }
+      - name: App log
+        if: always()
+        run: xcrun simctl spawn "$UDID" log show --last 5m --style compact --predicate 'process == "Runner"' > out/app.log 2>&1 || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: ios-simulator, path: app/out }
