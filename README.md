@@ -38,7 +38,7 @@ On a phone:
 
 ## Web app
 
-For iPhone (or any browser), run **music-server** on a Linux computer at home. It serves the same app as a web page that you add to your home screen, for you and anyone you give a name and password to.
+For iPhone (or any browser), run **music-server** on a Linux computer at home, or on a [free cloud server](#no-computer-at-home-a-free-oracle-cloud-server). It serves the same app as a web page that you add to your home screen, for you and anyone you give a name and password to.
 
 1. **Install it** on the computer (no sudo; it runs in the background and updates itself daily):
    ```bash
@@ -54,12 +54,39 @@ For iPhone (or any browser), run **music-server** on a Linux computer at home. I
 
 How it differs from the apps:
 - **It needs that computer on.** Songs stream through it, using its internet upload.
-- **Why at home, not a cloud server:** YouTube refuses to stream to cloud servers ("Sign in to confirm you're not a bot"); a home connection works. (`.github/workflows/yt-check.yml` checks this from GitHub's servers.)
+- **Cloud servers need `--warp`:** YouTube refuses to play songs to cloud servers ("Sign in to confirm you're not a bot"). A home connection works as is; a cloud server sends YouTube's traffic through Cloudflare WARP (below). (`.github/workflows/yt-check.yml` checks both from GitHub's servers.)
 - **Your library is kept on the server** (`~/.local/share/music-server`), one per person, so it's the same on every device you sign in on.
 - **No downloads**; everything streams.
 - **Safety:** only people you add can sign in. Passwords are stored salted and hashed, repeated wrong passwords are slowed down, and the server only fetches from YouTube and the tab sites for the app. Anyone with the address sees the sign-in page.
 
-`music-server --help` lists its options (port, data folder, letting other devices on your network in directly).
+`music-server --help` lists its options (port, data folder, a proxy, letting other devices on your network in directly).
+
+### No computer at home: a free Oracle Cloud server
+
+Oracle's [Always Free](https://docs.oracle.com/en-us/iaas/Content/FreeTier/resourceref.htm) tier includes a small ARM server (up to 2 CPUs and 12 GB of memory) and 10 TB a month of outgoing data, far more than music needs (about 60 MB an hour per listener).
+
+1. **Sign up** at [cloud.oracle.com/free](https://cloud.oracle.com/free). It asks for a card to check you're a person; Always Free resources aren't charged. The **home region** you pick is permanent and the free server must be in it, so pick one near you.
+2. **Keep it from being reclaimed:** Oracle may take back free servers that sit mostly idle for a week (CPU, network and memory all under 20%), and a music server for a few people looks idle. Upgrading the account to **Pay As You Go** (Billing → Upgrade) avoids that, and Always Free resources still cost nothing. Add a budget alert (Billing → Budgets, e.g. $1) to be told if anything ever would cost money.
+3. **Make an SSH key** on your computer, if you don't have one: `ssh-keygen -t ed25519` (then `cat ~/.ssh/id_ed25519.pub`).
+4. **Create the server:** Compute → Instances → Create instance.
+   - Image: **Canonical Ubuntu 24.04**.
+   - Shape: **Ampere VM.Standard.A1.Flex**, 1 OCPU and 6 GB is plenty (both say "Always Free-eligible").
+   - Networking: the defaults, with a public IPv4 address.
+   - SSH keys: paste your public key.
+   - "Out of capacity"? Try another availability domain, or try again later; it comes and goes.
+5. **Install** (from your computer):
+   ```bash
+   ssh ubuntu@SERVER_IP
+   sudo loginctl enable-linger ubuntu      # keep it running after you log out
+   curl -fsSL https://v3ai.github.io/music/install-server.sh | sh -s -- --warp
+   ~/.local/bin/music-server adduser yourname
+   curl -fsSL https://tailscale.com/install.sh | sh
+   sudo tailscale up                       # opens a sign-in link
+   sudo tailscale funnel --bg 8484         # prints the address for your iPhone
+   ```
+   Tailscale Funnel connects out, so no ports need opening in Oracle's firewall.
+
+`--warp` sets up [Cloudflare WARP](https://one.one.one.one/) (free) as a proxy only music-server uses, so YouTube sees a Cloudflare address instead of Oracle's. If songs ever stop with "Sign in to confirm you're not a bot", get a fresh WARP address: run the install line again with `--new-warp`. Moving a library from another music-server: copy `~/.local/share/music-server` across.
 
 ## How it works
 

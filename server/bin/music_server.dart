@@ -24,6 +24,8 @@ Options for serve:
   --data DIR    where accounts and libraries are kept (or MUSIC_SERVER_DATA)
                 default ~/.local/share/music-server
   --web DIR     the web app's files (default: "web" next to this program)
+  --proxy H:P   reach YouTube and the other sites through this HTTP proxy, e.g.
+                Cloudflare WARP on a cloud server (or MUSIC_PROXY)
 ''';
 
 Future<void> main(List<String> argv) async {
@@ -47,6 +49,8 @@ Future<void> main(List<String> argv) async {
   final port = int.tryParse(opt('port') ?? env['MUSIC_PORT'] ?? '8484') ?? _fail('--port needs a number');
   final host = opt('host') ?? env['MUSIC_HOST'] ?? '127.0.0.1';
   final webDir = opt('web');
+  final proxy = (opt('proxy') ?? env['MUSIC_PROXY'] ?? '').replaceFirst(RegExp(r'^https?://'), '').replaceFirst(RegExp(r'/$'), '');
+  if (proxy.isNotEmpty && !RegExp(r'^[A-Za-z0-9.\-\[\]:]+:\d+$').hasMatch(proxy)) _fail('--proxy should look like 127.0.0.1:8118');
   final accounts = Accounts(data);
 
   final cmd = args.isEmpty ? 'serve' : args.removeAt(0);
@@ -62,6 +66,7 @@ Future<void> main(List<String> argv) async {
       final web = Directory(webDir ?? _besideProgram('web'));
       if (!File('${web.path}/index.html').existsSync()) _fail('The web app isn’t at ${web.path} (use --web DIR).');
       Accounts.ensurePrivate(data);
+      if (proxy.isNotEmpty) HttpOverrides.global = _Proxied(proxy);
       final server = MusicServer(data: data, web: web, accounts: accounts);
       try {
         await server.start(host, port);
@@ -71,6 +76,7 @@ Future<void> main(List<String> argv) async {
       log('music-server $version');
       log('music server on http://${host == '0.0.0.0' ? 'localhost' : host}:$port');
       log('accounts and libraries: ${data.path}');
+      if (proxy.isNotEmpty) log('reaching other sites through the proxy at $proxy');
       if (accounts.names.isEmpty) log('nobody can sign in yet: run  music-server adduser NAME');
       ProcessSignal.sigint.watch().listen((_) => exit(0));
       if (!Platform.isWindows) ProcessSignal.sigterm.watch().listen((_) => exit(0));
@@ -99,6 +105,16 @@ Future<void> main(List<String> argv) async {
       stderr.write(_usage);
       exit(64);
   }
+}
+
+/// Every connection to another site goes through an HTTP proxy (the server's own
+/// address is fine; YouTube refuses to play songs to cloud servers' addresses).
+class _Proxied extends HttpOverrides {
+  _Proxied(this.proxy);
+  final String proxy;
+  @override
+  HttpClient createHttpClient(SecurityContext? context) => super.createHttpClient(context)
+    ..findProxy = (uri) => const {'127.0.0.1', 'localhost', '::1'}.contains(uri.host) ? 'DIRECT' : 'PROXY $proxy';
 }
 
 /// Replace this program (and the web app next to it) with the newest release, then
