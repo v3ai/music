@@ -258,8 +258,9 @@ def main():
             if cond(s):
                 return s
             time.sleep(0.5)
-        errs = d.js('(window.__consoleErrors || []).slice(-3)') or []
-        raise Failed(f'{what} (state: {json.dumps(state())[:400]})' + (f' — page errors: {errs}' if errs else ''))
+        errs = [e for e in (d.js('(window.__consoleErrors || []).slice(-3)') or []) if e]
+        log = d.js('(window.__audioLog || []).slice(-14)') or []
+        raise Failed(f'{what} (state: {json.dumps(state())[:400]})' + (f' — page errors: {errs}' if errs else '') + ('\n      audio: ' + '\n      audio: '.join(log) if log else ''))
 
     def step(name, f):
         n[0] += 1

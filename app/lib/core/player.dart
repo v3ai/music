@@ -114,34 +114,38 @@ class Player extends ChangeNotifier {
       notifyListeners();
     });
     audio.playbackEventStream.listen((_) => handler.sync(), onError: (Object e, StackTrace _) => _onError(e));
-    // (where Safari has the length wrong, the real end has to be noticed here)
-    var endedEarly = '';
-    var lastPos = Duration.zero;
-    var movedAt = DateTime.now();
-    audio.positionStream.listen((pos) {
-      final id = current?.id ?? '';
-      if (pos != lastPos) {
-        lastPos = pos;
-        movedAt = DateTime.now();
-      }
-      if (!isWeb || _switching || !audio.playing || audio.duration == null) return;
-      // The web app doesn't count on the browser saying a song ended (Safari has
-      // guessed lengths wrong and stayed "playing" at the end): at the end, or stuck
-      // within a few seconds of it, it has. (With a right length, only once it has sat
-      // at the end a moment, so the browser's own word normally comes first.)
-      final left = duration - pos;
-      final still = DateTime.now().difference(movedAt);
-      final atEnd = left < const Duration(milliseconds: 300) && (_overlong || still > const Duration(milliseconds: 1500));
-      final stuck = _overlong && still > const Duration(seconds: 2) && left < const Duration(seconds: 4);
-      if (atEnd || stuck) {
-        if (endedEarly != id) {
-          endedEarly = id;
-          _onComplete();
+    // The web app doesn't count on the browser saying a song ended (Safari has guessed
+    // lengths wrong and stayed "playing" at the end, saying nothing): checked twice a
+    // second here, with a timer (the position stream goes quiet when nothing moves).
+    if (isWeb) {
+      var endedEarly = '';
+      var lastPos = Duration.zero;
+      var movedAt = DateTime.now();
+      Timer.periodic(const Duration(milliseconds: 500), (_) {
+        final id = current?.id ?? '';
+        final pos = audio.position;
+        if (pos != lastPos) {
+          lastPos = pos;
+          movedAt = DateTime.now();
         }
-      } else if (endedEarly == id && pos < duration - const Duration(seconds: 2)) {
-        endedEarly = ''; // played again from earlier (repeat one, or a seek back)
-      }
-    });
+        if (_switching || !audio.playing || audio.duration == null) return;
+        final left = duration - pos;
+        final still = DateTime.now().difference(movedAt);
+        // at the end (and, unless the length was known to be wrong, sitting there a
+        // moment, so the browser's own word normally comes first), or stuck just
+        // short of the end of a too-long length (out of audio)
+        final atEnd = left < const Duration(milliseconds: 300) && (_overlong || still > const Duration(milliseconds: 1500));
+        final stuck = _overlong && still > const Duration(seconds: 2) && left < const Duration(seconds: 4);
+        if (atEnd || stuck) {
+          if (endedEarly != id) {
+            endedEarly = id;
+            _onComplete();
+          }
+        } else if (endedEarly == id && left > const Duration(seconds: 2)) {
+          endedEarly = ''; // played again from earlier (repeat one, or a seek back)
+        }
+      });
+    }
     audio.durationStream.listen((_) {
       handler.sync(mediaChanged: true);
       notifyListeners();

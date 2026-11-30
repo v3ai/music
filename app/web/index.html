@@ -44,6 +44,17 @@
               var e = this.error;
               window.__consoleErrors.push('audio error ' + (e ? e.code + ' ' + e.message : '?') + ' for ' + this.currentSrc);
             });
+            // what the browser does around a song's end (and its length)
+            var el = this;
+            window.__audioLog = window.__audioLog || [];
+            ['loadedmetadata', 'durationchange', 'ended', 'pause', 'play', 'waiting', 'stalled', 'suspend', 'seeking', 'seeked', 'emptied'].forEach(function (t) {
+              el.addEventListener(t, function () {
+                var b = el.buffered, r = [];
+                for (var i = 0; i < b.length; i++) r.push(b.start(i).toFixed(1) + '-' + b.end(i).toFixed(1));
+                window.__audioLog.push(t + ' t=' + el.currentTime.toFixed(2) + ' d=' + el.duration.toFixed(2) + ' rs=' + el.readyState + ' ns=' + el.networkState + ' buf=' + r.join(',') + ' ' + String(el.currentSrc).split('/').pop());
+                if (window.__audioLog.length > 300) window.__audioLog.shift();
+              });
+            });
           }
           d.set.call(this, v);
         }
