@@ -63,6 +63,9 @@ class Player extends ChangeNotifier {
   bool _wantPlay = false;
   Duration? _switchingAt;
   bool get _switching => _loadSeq != _loadedSeq;
+
+  /// For the web app's test hooks.
+  String get debugState => 'state=${audio.processingState.name} audioPlaying=${audio.playing} load=$_loadSeq/$_loadedSeq want=$_wantPlay';
   int _attempt = 0;
   Timer? _saveTimer;
 

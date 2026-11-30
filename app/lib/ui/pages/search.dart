@@ -96,7 +96,7 @@ class _SearchPageState extends State<SearchPage> {
                       onChanged: _changed,
                       onSubmitted: (v) => _search(v),
                       textInputAction: TextInputAction.search,
-                      style: const TextStyle(color: Colors.black, fontSize: 15.5, fontWeight: FontWeight.w500),
+                      style: const TextStyle(color: Colors.black, fontSize: 16, fontWeight: FontWeight.w500),
                       cursorColor: Colors.black,
                       decoration: InputDecoration(
                         hintText: 'What do you want to listen to?',

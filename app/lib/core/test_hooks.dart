@@ -44,6 +44,7 @@ void installTestHooks() {
           'next': p.upNext.take(3).map((t) => t.title).toList(),
           'liked': t != null && App.lib.isLiked(t.id),
           'errors': errors,
+          'debug': p.debugState,
         });
       case 'seekEnd':
         final d = App.player.audio.duration;

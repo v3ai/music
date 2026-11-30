@@ -68,18 +68,60 @@ class Safari:
         a = ActionBuilder(self.d, mouse=PointerInput(interaction.POINTER_TOUCH, 'finger'))
         return a, a.pointer_action
 
+    # WebDriver's touch actions may not reach the page as events Flutter listens to.
+    # Each gesture is tried that way first; if the page saw nothing, the same pointer
+    # events are sent from JavaScript (and from then on only that way).
+    synthetic = None
+
+    def _watch(self):
+        self.js("""(window.__seen = 0, window.__watching || (window.__watching = 1,
+            ['pointerdown','touchstart','mousedown'].forEach(t => addEventListener(t, () => window.__seen++, true))), 1)""")
+
+    def _js_gesture(self, pts):
+        self.js('(' + """function(pts){
+            const ev = (type, p, buttons) => {
+              const t = document.elementFromPoint(pts[0][0], pts[0][1]) || document.body;
+              const o = {clientX: p[0], clientY: p[1], screenX: p[0], screenY: p[1], pointerId: 7, pointerType: 'touch',
+                         isPrimary: true, bubbles: true, cancelable: true, composed: true, buttons, button: 0, pressure: buttons ? .5 : 0,
+                         width: 10, height: 10, view: window};
+              t.dispatchEvent(new PointerEvent(type, o));  // bubbles to the window, where Flutter listens for moves and ups
+            };
+            ev('pointerdown', pts[0], 1);
+            const last = pts[pts.length - 1];
+            let i = 1;
+            const step = () => {
+              if (i < pts.length) { ev('pointermove', pts[i++], 1); setTimeout(step, 16); }
+              else ev('pointerup', last, 0);
+            };
+            setTimeout(step, pts.length > 1 ? 16 : 80);
+            return 1;
+        }""" + ')(' + json.dumps(pts) + ')')
+        time.sleep(0.1 + 0.02 * len(pts))
+
+    def _gesture(self, pts):
+        if Safari.synthetic is None:
+            self._watch()
+        if not Safari.synthetic:
+            a, p = self._pointer()
+            p.move_to_location(int(pts[0][0]), int(pts[0][1])).pointer_down()
+            for x, y in pts[1:]:
+                p.move_to_location(int(x), int(y)).pause(0.03)
+            if len(pts) == 1:
+                p.pause(0.08)
+            p.pointer_up()
+            a.perform()
+            if Safari.synthetic is None:
+                Safari.synthetic = not self.js('window.__seen')
+                print('  (WebDriver touches reach the page)' if not Safari.synthetic else '  (WebDriver touches don’t reach the page: sending pointer events from JavaScript)', flush=True)
+            if not Safari.synthetic:
+                return
+        self._js_gesture(pts)
+
     def tap(self, x, y):
-        a, p = self._pointer()
-        p.move_to_location(int(x), int(y)).pointer_down().pause(0.08).pointer_up()
-        a.perform()
+        self._gesture([[x, y]])
 
     def swipe(self, x1, y1, x2, y2):
-        a, p = self._pointer()
-        p.move_to_location(int(x1), int(y1)).pointer_down()
-        for i in range(1, 9):
-            p.move_to_location(int(x1 + (x2 - x1) * i / 8), int(y1 + (y2 - y1) * i / 8)).pause(0.03)
-        p.pointer_up()
-        a.perform()
+        self._gesture([[x1 + (x2 - x1) * i / 8, y1 + (y2 - y1) * i / 8] for i in range(9)])
 
     def type(self, text):
         from selenium.webdriver.common.action_chains import ActionChains
@@ -213,21 +255,27 @@ def main():
         return ok
 
     def sign_in():
-        d.go(base + '/login')
-        time.sleep(2)
-        d.js(f"(document.getElementById('user').value = {json.dumps(user)}, document.getElementById('password').value = {json.dumps(password)}, document.getElementById('f').submit(), 1)")
-        time.sleep(4)
-        d.go(base + '/?test')
-        end = time.time() + 60
-        while time.time() < end:
-            try:
-                if d.js("typeof window.musicTest === 'function'") and find('Home'):
-                    break
-            except Exception:
-                pass
-            time.sleep(1)
-        else:
-            raise Failed('the app didn’t start')
+        for attempt in range(2):
+            d.go(base + '/login')
+            time.sleep(3)
+            d.js(f"(document.getElementById('user').value = {json.dumps(user)}, document.getElementById('password').value = {json.dumps(password)}, document.getElementById('f').submit(), 1)")
+            time.sleep(4)
+            d.go(base + '/?test')
+            end = time.time() + 45
+            while time.time() < end:
+                try:
+                    if d.js("typeof window.musicTest === 'function'") and find('Home'):
+                        break
+                except Exception:
+                    pass
+                time.sleep(1)
+            else:
+                where = d.js('location.href')
+                if attempt:
+                    raise Failed(f'the app didn’t start (at {where})')
+                print(f'  (the app didn’t start, at {where}; signing in again)', flush=True)
+                continue
+            break
         time.sleep(3)
         return f"{d.js('innerWidth')}x{d.js('innerHeight')} @{d.js('devicePixelRatio')}x, insets {d.js('getComputedStyle(document.getElementById(\"safe-area-probe\")||document.body).paddingTop')}"
 
@@ -304,7 +352,8 @@ def main():
             raise Failed('the queue doesn’t list what’s next')
 
     def close_player():
-        d.swipe(195, 150, 195, 750)
+        h = d.js('innerHeight')
+        d.swipe(195, 150, 195, min(750, h - 20))
         time.sleep(1.5)
         if find('Next') and find('Previous'):
             raise Failed('swiping down didn’t close the player')
@@ -312,6 +361,35 @@ def main():
     def library():
         tap('Your Library', which=-1)
         time.sleep(2)
+        if not find('Liked Songs'):
+            raise Failed('the library didn’t open')
+
+    def browse():
+        tap('Search', which=-1)
+        time.sleep(1.5)
+        if find('Clear'):
+            tap('Clear')
+            time.sleep(1)
+        for _ in range(20):
+            if find('Browse all'):
+                break
+            time.sleep(1)
+        else:
+            raise Failed('no “Browse all” under the search box')
+        tiles = [m for m in find('Chill') + find('Focus') + find('Feel good') if m['y'] < d.js('innerHeight') - 160]
+        if not tiles:
+            raise Failed('no mood tiles in view')
+        name = tiles[0]['text']
+        tap(name)
+        for _ in range(20):
+            time.sleep(1)
+            if len(test('texts')) > 12 and find('Back'):
+                break
+        else:
+            raise Failed(f'the “{name}” page didn’t fill in')
+        tap('Back')
+        time.sleep(1.5)
+        return f'opened “{name}”'
 
     def liked():
         tap('Liked Songs')
@@ -332,6 +410,8 @@ def main():
         time.sleep(1)
         tap('Settings')
         time.sleep(2)
+        if not find('~Sign out') and not find('~Account') and len(test('texts')) < 5:
+            raise Failed('settings didn’t open')
 
     step('sign-in', sign_in)
     step('home', lambda: None)
@@ -349,6 +429,7 @@ def main():
     step('library', library)
     step('liked-songs', liked)
     step('back', back)
+    step('browse-all', browse)
     step('home-scroll', home_scroll)
     step('settings', settings)
 
