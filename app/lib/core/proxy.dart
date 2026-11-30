@@ -128,6 +128,7 @@ class StreamProxy {
       ..set(HttpHeaders.acceptRangesHeader, 'bytes')
       ..contentLength = end - start + 1;
     if (range != null) res.headers.set(HttpHeaders.contentRangeHeader, 'bytes $start-$end/$size');
+    if (info.lengthMs != null) res.headers.set('x-music-length', '${info.lengthMs}');
     if (head) {
       if (req.uri.queryParameters.containsKey('warm')) warm(id).ignore();
       return res.close();

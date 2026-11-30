@@ -4,6 +4,7 @@ import 'dart:ui' show PlatformDispatcher;
 import 'package:flutter/rendering.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../models.dart';
 import 'app.dart';
 import '../ui/pages/search.dart';
 import 'web.dart';
@@ -49,6 +50,9 @@ void installTestHooks() {
           'errors': errors,
           'debug': p.debugState,
         });
+      case 'playBare': // a song with no length known, as some lists give them
+        App.player.playTrack(Track(id: arg, title: 'Test $arg', artists: const []));
+        return '"ok"';
       case 'search':
         final f = SearchPage.testSearch;
         if (f == null) return '"no search page"';

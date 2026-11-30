@@ -13,7 +13,8 @@ class StreamInfo {
   final String ext;
   final DateTime expires;
   final Map<String, String> headers; // send these when fetching [url]
-  StreamInfo(this.url, this.size, this.mime, this.ext, this.expires, this.headers);
+  final int? lengthMs; // how long the audio plays, as YouTube says
+  StreamInfo(this.url, this.size, this.mime, this.ext, this.expires, this.headers, {this.lengthMs});
   bool get fresh => DateTime.now().isBefore(expires);
 }
 
@@ -103,6 +104,18 @@ class StreamResolver {
     });
     _pending[videoId] = f;
     return f;
+  }
+
+  /// The web app: how long a song plays, from the music server (as YouTube says).
+  Future<Duration?> lengthOf(String videoId) async {
+    if (!isWeb) return null;
+    try {
+      final r = await _http.head(serverUrl('stream/$videoId')).timeout(const Duration(seconds: 15));
+      final ms = int.tryParse(r.headers['x-music-length'] ?? '');
+      return ms == null || ms <= 0 ? null : Duration(milliseconds: ms);
+    } catch (_) {
+      return null;
+    }
   }
 
   /// The web app: ask the music server to get a song ready to start at once (see
@@ -210,7 +223,8 @@ class StreamResolver {
     final expires = expireParam != null
         ? DateTime.fromMillisecondsSinceEpoch(expireParam * 1000).subtract(const Duration(minutes: 10))
         : DateTime.now().add(const Duration(hours: 4));
-    return StreamInfo(url, int.parse('${f['contentLength']}'), mp4 ? 'audio/mp4' : 'audio/webm', mp4 ? 'm4a' : 'webm', expires, {'user-agent': c.userAgent});
+    return StreamInfo(url, int.parse('${f['contentLength']}'), mp4 ? 'audio/mp4' : 'audio/webm', mp4 ? 'm4a' : 'webm', expires, {'user-agent': c.userAgent},
+        lengthMs: int.tryParse('${f['approxDurationMs'] ?? ''}'));
   }
 
   void close() => _http.close();

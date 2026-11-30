@@ -369,6 +369,18 @@ def main():
             raise Failed(f'the title changed but the audio plays {last}')
         return f"“{before['title']}” ended → “{s['title']}”"
 
+    def bare_song_ends():
+        # a song from a list that doesn't give its length (some Home shelves): the app has
+        # to learn it, or Safari's doubled length leaves it stuck at the real end
+        test('playBare', 'XFkzRNyygfk')
+        s = wait_for('the song without a length didn’t start', lambda s: s['id'] == 'XFkzRNyygfk' and s['playing'] and s['position'] > 1000, 30)
+        s = wait_for('the app never learned the song’s length', lambda s: s.get('knownDuration'), 15)
+        note = f"browser says {(s.get('rawDuration') or 0) / 1000:.0f} s, YouTube {s['knownDuration']} s, the app uses {(s['duration'] or 0) / 1000:.0f} s"
+        wait_for('the next song wasn’t lined up', lambda s: s['queue'] > 1, 30)
+        test('seekEnd', '4')
+        wait_for(f'the next song didn’t start after one ended ({note})', lambda s: s['id'] != 'XFkzRNyygfk' and s['playing'], 40)
+        return note
+
     def pause_resume():
         tap('Pause', which=-1)
         wait_for('pausing didn’t pause', lambda s: not s['playing'], 5)
@@ -472,6 +484,7 @@ def main():
     step('next-song', next_song)
     step('pause-resume', pause_resume)
     step('song-ends', song_ends)
+    step('song-without-length-ends', bare_song_ends)
     step('lyrics', lyrics)
     step('close-lyrics', close_lyrics)
     step('queue', queue)

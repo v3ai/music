@@ -483,6 +483,16 @@ class Player extends ChangeNotifier {
       if (attempt == 0) lib.played(t);
       _attempt = 0;
       _failedInARow = 0;
+      // the web app needs the song's length (see [_doubled]); some lists don't give it
+      if (t.duration == null && isWeb) {
+        resolver.lengthOf(t.id).then((d) {
+          if (d == null || current?.id != t.id) return;
+          final i = queue.indexWhere((q) => q.id == t.id);
+          if (i >= 0) queue[i] = queue[i].copyWith(duration: (d.inMilliseconds / 1000).round());
+          handler.sync(mediaChanged: true);
+          notifyListeners();
+        }).ignore();
+      }
     } on PlayerInterruptedException {
       return;
     } catch (e) {
