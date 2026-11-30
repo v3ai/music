@@ -313,7 +313,14 @@ def main():
         d.enter()
         time.sleep(6)
         if not find('~Creep', below=150):
-            raise Failed('no results for “radiohead creep”')
+            if kind != 'safari':
+                raise Failed('no results for “radiohead creep”')
+            # an automated iPhone Safari can't give the text box focus with a scripted tap
+            test('search', 'radiohead creep')
+            time.sleep(6)
+            if not find('~Creep', below=150):
+                raise Failed('no results for “radiohead creep”, even searching through the test hook')
+            return 'typing didn’t reach the text box (automation); searched through the test hook'
 
     def play_result():
         m = tap('~Creep', below=150)
@@ -430,8 +437,11 @@ def main():
         time.sleep(1.5)
 
     def settings():
-        d.swipe(195, 200, 195, 600)
-        time.sleep(1)
+        for _ in range(3):
+            if find('Settings'):
+                break
+            d.swipe(195, 200, 195, 600)
+            time.sleep(1)
         tap('Settings')
         time.sleep(2)
         if not find('~Sign out') and not find('~Account') and len(test('texts')) < 5:

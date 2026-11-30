@@ -12,6 +12,10 @@ import 'browse.dart';
 class SearchPage extends StatefulWidget {
   const SearchPage({super.key});
   static final focus = FocusNode();
+
+  /// Searches as if typed and submitted, for the web app's test hooks (an automated iPhone
+  /// Safari can't put text in the box).
+  static void Function(String q)? testSearch;
   @override
   State<SearchPage> createState() => _SearchPageState();
 }
@@ -25,7 +29,14 @@ class _SearchPageState extends State<SearchPage> {
   String _filter = 'All';
 
   @override
+  void initState() {
+    super.initState();
+    SearchPage.testSearch = _use;
+  }
+
+  @override
   void dispose() {
+    if (SearchPage.testSearch == _use) SearchPage.testSearch = null;
     _debounce?.cancel();
     _ctl.dispose();
     super.dispose();

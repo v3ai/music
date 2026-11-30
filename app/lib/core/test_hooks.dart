@@ -5,6 +5,7 @@ import 'package:flutter/rendering.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'app.dart';
+import '../ui/pages/search.dart';
 import 'web.dart';
 
 /// For automated tests of the web app (opened with `?test`): `window.musicTest(cmd,
@@ -46,6 +47,11 @@ void installTestHooks() {
           'errors': errors,
           'debug': p.debugState,
         });
+      case 'search':
+        final f = SearchPage.testSearch;
+        if (f == null) return '"no search page"';
+        f(arg);
+        return '"ok"';
       case 'seekEnd':
         final d = App.player.audio.duration;
         if (d != null) App.player.audio.seek(d - Duration(seconds: int.tryParse(arg) ?? 5));
