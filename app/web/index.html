@@ -36,7 +36,17 @@
       var d = Object.getOwnPropertyDescriptor(HTMLMediaElement.prototype, 'src');
       Object.defineProperty(HTMLMediaElement.prototype, 'src', {
         get: function () { return d.get.call(this); },
-        set: function (v) { window.__audioSrcs.push(String(v)); d.set.call(this, v); }
+        set: function (v) {
+          window.__audioSrcs.push(String(v));
+          if (!this.__watched) {
+            this.__watched = true;
+            this.addEventListener('error', function () {
+              var e = this.error;
+              window.__consoleErrors.push('audio error ' + (e ? e.code + ' ' + e.message : '?') + ' for ' + this.currentSrc);
+            });
+          }
+          d.set.call(this, v);
+        }
       });
       var ce = console.error;
       console.error = function () { window.__consoleErrors.push([].join.call(arguments, ' ')); ce.apply(console, arguments); };

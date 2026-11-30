@@ -258,7 +258,8 @@ def main():
             if cond(s):
                 return s
             time.sleep(0.5)
-        raise Failed(f'{what} (state: {json.dumps(state())[:400]})')
+        errs = d.js('(window.__consoleErrors || []).slice(-3)') or []
+        raise Failed(f'{what} (state: {json.dumps(state())[:400]})' + (f' — page errors: {errs}' if errs else ''))
 
     def step(name, f):
         n[0] += 1
