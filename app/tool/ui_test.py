@@ -382,10 +382,10 @@ def main():
         return note
 
     def length_probe():
-        # how this browser reads a song's length, as YouTube sends it and with the MP4
-        # header's lengths zeroed (?fix=0), and whether it says when the song has ended
-        d.js("""(window.__probe = {}, ['', '?fix=0'].forEach(q => {
-            const r = window.__probe[q || 'plain'] = {};
+        # how this browser reads a song's length, as served (MP4 header's lengths zeroed)
+        # and as YouTube sends it (?fix=no), and whether it says when the song has ended
+        d.js("""(window.__probe = {}, ['', '?fix=no'].forEach(q => {
+            const r = window.__probe[q ? 'as YouTube sends it' : 'as served'] = {};
             const a = new Audio(); a.muted = true; a.preload = 'auto';
             a.addEventListener('loadedmetadata', () => { r.meta = a.duration; });
             a.addEventListener('durationchange', () => { r.dur = a.duration; });

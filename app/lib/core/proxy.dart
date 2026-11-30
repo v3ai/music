@@ -87,44 +87,53 @@ class StreamProxy {
     }
   }
 
-  /// The start of a song with the lengths in its MP4 header set to zero ([fixHeader]),
-  /// for `?fix=0` (an experiment: which way Safari gets the length right).
+  /// The start of songs, with [fixHeader] applied.
   final _fixed = <String, Uint8List>{};
 
+  /// How far into a file its MP4 header (moov) can be: YouTube's is in the first KB.
+  static const _headerSpan = 8192;
+
   /// YouTube's audio is fragmented MP4 whose header (moov) states the whole length,
-  /// though the fragments after it hold all the audio; Safari seems to add the two
-  /// up and think the song twice as long. This zeroes those header lengths in place
-  /// (the same size, so nothing moves). Returns false if it found nothing to change.
+  /// though the fragments after it hold all the audio. Safari adds the two up, thinks
+  /// a song is twice as long as it is, and at the real end waits for audio that never
+  /// comes, so the next song never starts. This zeroes those lengths in place (the
+  /// same size, so nothing moves); the fragments still say how long it is, and other
+  /// browsers read it the same either way. [b] is the file from its first byte, whole
+  /// or not. Returns whether anything changed.
   static bool fixHeader(Uint8List b) {
     var changed = false;
-    void walk(int off, int end, List<String> path) {
+    void walk(int off, int end) {
       while (off + 8 <= end) {
         final size = ByteData.sublistView(b, off, off + 4).getUint32(0);
         final type = String.fromCharCodes(b.sublist(off + 4, off + 8));
-        if (size < 8 || off + size > b.length) return;
+        if (size < 8) return;
+        final boxEnd = min(off + size, end);
         final body = off + 8;
-        final v = b[body];
         void zero(int at, int len) {
+          if (at + len > b.length) return;
           for (var i = 0; i < len; i++) {
+            if (b[at + i] != 0) changed = true;
             b[at + i] = 0;
           }
-          changed = true;
         }
 
-        switch (type) {
-          case 'mvhd' || 'mdhd':
-            v == 0 ? zero(body + 16, 4) : zero(body + 24, 8);
-          case 'tkhd':
-            v == 0 ? zero(body + 20, 4) : zero(body + 28, 8);
-          case 'moov' || 'trak' || 'mdia':
-            walk(body, off + size, [...path, type]);
+        if (body < b.length) {
+          final v = b[body];
+          switch (type) {
+            case 'mvhd' || 'mdhd':
+              v == 0 ? zero(body + 16, 4) : zero(body + 24, 8);
+            case 'tkhd':
+              v == 0 ? zero(body + 20, 4) : zero(body + 28, 8);
+            case 'moov' || 'trak' || 'mdia':
+              walk(body, boxEnd);
+          }
         }
-        if (path.isEmpty && type == 'moov') return;
+        if (type == 'moov' || off + size > end) return;
         off += size;
       }
     }
 
-    walk(0, b.length, const []);
+    walk(0, b.length);
     return changed;
   }
 
@@ -178,9 +187,9 @@ class StreamProxy {
     var pos = start;
     var refreshed = false;
     try {
+      // MP4: the header's lengths zeroed (see [fixHeader]); ?fix=no for the file as is
+      final fix = info.mime == 'audio/mp4' && req.uri.queryParameters['fix'] != 'no';
       // the start of the song, if it was fetched ahead (and is the same file)
-      final fix = req.uri.queryParameters['fix'] == '0';
-      if (fix && !_heads.containsKey(id)) await warm(id);
       var ahead = await _heads[id];
       if (fix && ahead != null) {
         if (_fixed.length > 24) _fixed.clear();
@@ -196,6 +205,22 @@ class StreamProxy {
         res.add(Uint8List.sublistView(ahead.bytes, pos, stop));
         pos = stop;
       }
+      // not fetched ahead: the header part is fetched from the first byte, fixed, and
+      // sent from where it was asked for
+      var skip = 0;
+      BytesBuilder? hold;
+      if (fix && pos < _headerSpan) {
+        skip = pos;
+        pos = 0;
+        hold = BytesBuilder(copy: false);
+      }
+      void release() {
+        final b = hold!.takeBytes();
+        hold = null;
+        fixHeader(b);
+        if (skip < b.length) res.add(Uint8List.sublistView(b, skip));
+      }
+
       while (pos <= end) {
         final to = (pos + _chunk - 1).clamp(pos, end);
         final up = http.Request('GET', info.url)
@@ -211,9 +236,15 @@ class StreamProxy {
         }
         if (r.statusCode != 206 && r.statusCode != 200) throw HttpException('upstream ${r.statusCode}');
         await for (final data in r.stream) {
-          res.add(data);
           pos += data.length;
+          if (hold != null) {
+            hold!.add(data);
+            if (pos >= _headerSpan) release();
+          } else {
+            res.add(data);
+          }
         }
+        if (hold != null && pos > end) release();
         await res.flush();
       }
     } catch (e) {
@@ -234,7 +265,20 @@ class StreamProxy {
       ..set(HttpHeaders.acceptRangesHeader, 'bytes')
       ..contentLength = end - start + 1;
     if (range != null) res.headers.set(HttpHeaders.contentRangeHeader, 'bytes $start-$end/$size');
-    if (!head) await res.addStream(f.openRead(start, end + 1)).catchError((_) {});
+    if (!head) {
+      var from = start;
+      if (!f.path.endsWith('.webm') && start < _headerSpan) {
+        // (see [fixHeader])
+        final raf = await f.open();
+        final b = await raf.read(min(_headerSpan, size));
+        await raf.close();
+        fixHeader(b);
+        final stop = min(end + 1, b.length);
+        res.add(Uint8List.sublistView(b, start, stop));
+        from = stop;
+      }
+      if (from <= end) await res.addStream(f.openRead(from, end + 1)).catchError((_) {});
+    }
     await res.close().catchError((_) {});
   }
 
