@@ -146,7 +146,19 @@ class Html5AudioPlayer extends JustAudioPlayer {
     _audioElement.addEventListener(
         'ended',
         (Event event) {
-          _currentAudioSourcePlayer?.complete().catchError((e, st) {});
+          // (music app: these used to fail silently, so a song could end without the
+          // player ever saying so and the next one never started; now it still says
+          // it's done, and why on the console)
+          final p = _currentAudioSourcePlayer;
+          if (p == null) {
+            console.error('just_audio: a song ended with no current source (index $_index)'.toJS);
+            transition(ProcessingStateMessage.completed);
+            return;
+          }
+          p.complete().catchError((Object e, StackTrace st) {
+            console.error('just_audio: handling the end of a song failed: $e'.toJS);
+            transition(ProcessingStateMessage.completed);
+          });
         }.toJS);
     _audioElement.addEventListener(
         'timeupdate',

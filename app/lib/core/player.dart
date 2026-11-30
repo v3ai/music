@@ -124,11 +124,16 @@ class Player extends ChangeNotifier {
         lastPos = pos;
         movedAt = DateTime.now();
       }
-      if (!_overlong || _switching || !audio.playing) return;
-      // at the end, or stuck within a few seconds of it (out of audio)
+      if (!isWeb || _switching || !audio.playing || audio.duration == null) return;
+      // The web app doesn't count on the browser saying a song ended (Safari has
+      // guessed lengths wrong and stayed "playing" at the end): at the end, or stuck
+      // within a few seconds of it, it has. (With a right length, only once it has sat
+      // at the end a moment, so the browser's own word normally comes first.)
       final left = duration - pos;
-      final stuck = DateTime.now().difference(movedAt) > const Duration(seconds: 2);
-      if (left < const Duration(milliseconds: 300) || (stuck && left < const Duration(seconds: 4))) {
+      final still = DateTime.now().difference(movedAt);
+      final atEnd = left < const Duration(milliseconds: 300) && (_overlong || still > const Duration(milliseconds: 1500));
+      final stuck = _overlong && still > const Duration(seconds: 2) && left < const Duration(seconds: 4);
+      if (atEnd || stuck) {
         if (endedEarly != id) {
           endedEarly = id;
           _onComplete();
