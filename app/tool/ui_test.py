@@ -123,13 +123,37 @@ class Safari:
     def swipe(self, x1, y1, x2, y2):
         self._gesture([[x1 + (x2 - x1) * i / 8, y1 + (y2 - y1) * i / 8] for i in range(9)])
 
+    def _input(self):
+        # Flutter's hidden text box for the focused field (iOS won't give it the keyboard
+        # after a tap sent from JavaScript, but WebDriver can type into it directly)
+        return self.d.execute_script("""
+            const a = document.activeElement;
+            if (a && a.matches('input, textarea')) return a;
+            return document.querySelector('flt-text-editing-host input, flt-text-editing-host textarea, input, textarea');""")
+
     def type(self, text):
-        from selenium.webdriver.common.action_chains import ActionChains
-        ActionChains(self.d).send_keys(text).perform()
+        el = self._input()
+        if el is None:
+            from selenium.webdriver.common.action_chains import ActionChains
+            print('  (no text box to type into; typing at the page)', flush=True)
+            ActionChains(self.d).send_keys(text).perform()
+        else:
+            try:
+                el.send_keys(text)
+            except Exception as e:
+                print('  (WebDriver couldn’t type into it:', str(e).splitlines()[0][:120], '— setting it from JavaScript)', flush=True)
+                self.d.execute_script("""const el = arguments[0], t = arguments[1];
+                    el.value += t; el.selectionStart = el.selectionEnd = el.value.length;
+                    el.dispatchEvent(new InputEvent('input', {bubbles: true, inputType: 'insertText', data: t}));""", el, text)
 
     def enter(self):
         from selenium.webdriver.common.keys import Keys
-        self.type(Keys.ENTER)
+        el = self._input()
+        try:
+            (el.send_keys if el is not None else self.type)(Keys.ENTER)
+        except Exception:
+            self.d.execute_script("""for (const t of ['keydown', 'keyup'])
+                arguments[0].dispatchEvent(new KeyboardEvent(t, {key: 'Enter', code: 'Enter', keyCode: 13, which: 13, bubbles: true}));""", el)
 
     def shot(self, path):
         self.d.save_screenshot(path)
@@ -414,7 +438,7 @@ def main():
             raise Failed('settings didn’t open')
 
     step('sign-in', sign_in)
-    step('home', lambda: None)
+    step('home', lambda: 'safe area (top right bottom left): ' + d.js("(()=>{const p=document.getElementById('safe-area-probe'); if(!p) return 'no probe'; const c=getComputedStyle(p); return [c.paddingTop,c.paddingRight,c.paddingBottom,c.paddingLeft].join(' ')})()"))
     step('search', search)
     step('play-result', play_result)
     step('full-player', open_player)
