@@ -87,6 +87,47 @@ class StreamProxy {
     }
   }
 
+  /// The start of a song with the lengths in its MP4 header set to zero ([fixHeader]),
+  /// for `?fix=0` (an experiment: which way Safari gets the length right).
+  final _fixed = <String, Uint8List>{};
+
+  /// YouTube's audio is fragmented MP4 whose header (moov) states the whole length,
+  /// though the fragments after it hold all the audio; Safari seems to add the two
+  /// up and think the song twice as long. This zeroes those header lengths in place
+  /// (the same size, so nothing moves). Returns false if it found nothing to change.
+  static bool fixHeader(Uint8List b) {
+    var changed = false;
+    void walk(int off, int end, List<String> path) {
+      while (off + 8 <= end) {
+        final size = ByteData.sublistView(b, off, off + 4).getUint32(0);
+        final type = String.fromCharCodes(b.sublist(off + 4, off + 8));
+        if (size < 8 || off + size > b.length) return;
+        final body = off + 8;
+        final v = b[body];
+        void zero(int at, int len) {
+          for (var i = 0; i < len; i++) {
+            b[at + i] = 0;
+          }
+          changed = true;
+        }
+
+        switch (type) {
+          case 'mvhd' || 'mdhd':
+            v == 0 ? zero(body + 16, 4) : zero(body + 24, 8);
+          case 'tkhd':
+            v == 0 ? zero(body + 20, 4) : zero(body + 28, 8);
+          case 'moov' || 'trak' || 'mdia':
+            walk(body, off + size, [...path, type]);
+        }
+        if (path.isEmpty && type == 'moov') return;
+        off += size;
+      }
+    }
+
+    walk(0, b.length, const []);
+    return changed;
+  }
+
   /// Serves `/stream/<video id>` (with ranges, for seeking): the downloaded copy if
   /// there is one, otherwise the audio from YouTube. The music server uses it too.
   Future<void> handle(HttpRequest req) async {
@@ -138,7 +179,18 @@ class StreamProxy {
     var refreshed = false;
     try {
       // the start of the song, if it was fetched ahead (and is the same file)
-      final ahead = await _heads[id];
+      final fix = req.uri.queryParameters['fix'] == '0';
+      if (fix && !_heads.containsKey(id)) await warm(id);
+      var ahead = await _heads[id];
+      if (fix && ahead != null) {
+        if (_fixed.length > 24) _fixed.clear();
+        final b = _fixed[id] ??= () {
+          final c = Uint8List.fromList(ahead!.bytes);
+          fixHeader(c);
+          return c;
+        }();
+        ahead = (info: ahead.info, bytes: b);
+      }
       if (ahead != null && ahead.info.size == size && ahead.info.mime == info.mime && pos < ahead.bytes.length) {
         final stop = min(end + 1, ahead.bytes.length);
         res.add(Uint8List.sublistView(ahead.bytes, pos, stop));

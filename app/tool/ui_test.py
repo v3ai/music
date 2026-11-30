@@ -381,6 +381,25 @@ def main():
         wait_for(f'the next song didn’t start after one ended ({note})', lambda s: s['id'] != 'XFkzRNyygfk' and s['playing'], 40)
         return note
 
+    def length_probe():
+        # how this browser reads a song's length, as YouTube sends it and with the MP4
+        # header's lengths zeroed (?fix=0), and whether it says when the song has ended
+        d.js("""(window.__probe = {}, ['', '?fix=0'].forEach(q => {
+            const r = window.__probe[q || 'plain'] = {};
+            const a = new Audio(); a.muted = true; a.preload = 'auto';
+            a.addEventListener('loadedmetadata', () => { r.meta = a.duration; });
+            a.addEventListener('durationchange', () => { r.dur = a.duration; });
+            a.addEventListener('ended', () => { r.ended = a.currentTime; });
+            a.addEventListener('error', () => { r.error = a.error && a.error.code; });
+            a.src = '/stream/XFkzRNyygfk' + q; r.el = a; a.load();
+        }), 1)""")
+        time.sleep(8)
+        real = d.js("""(() => { const x = new XMLHttpRequest(); x.open('HEAD', '/stream/XFkzRNyygfk', false); x.send(); return +x.getResponseHeader('x-music-length') / 1000; })()""")
+        d.js(f"(Object.values(window.__probe).forEach(r => {{ r.el.currentTime = {real} - 3; r.el.play().catch(e => r.play = String(e)); }}), 1)")
+        time.sleep(10)
+        out = d.js("JSON.stringify(Object.fromEntries(Object.entries(window.__probe).map(([k, r]) => [k, {meta: r.meta, dur: r.dur, ended: r.ended, at: r.el.currentTime, error: r.error, play: r.play}])))")
+        return f'real length {real} s; ' + out
+
     def pause_resume():
         tap('Pause', which=-1)
         wait_for('pausing didn’t pause', lambda s: not s['playing'], 5)
@@ -484,6 +503,7 @@ def main():
     step('next-song', next_song)
     step('pause-resume', pause_resume)
     step('song-ends', song_ends)
+    step('length-probe', length_probe)
     step('song-without-length-ends', bare_song_ends)
     step('lyrics', lyrics)
     step('close-lyrics', close_lyrics)
