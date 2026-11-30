@@ -54,7 +54,20 @@ class Player extends ChangeNotifier {
   bool get loading => audio.processingState == ProcessingState.loading || audio.processingState == ProcessingState.buffering;
   // (the audio element still reports the last song's position until the next one loads)
   Duration get position => _switching ? (_switchingAt ?? Duration.zero) : audio.position;
-  Duration get duration => audio.duration ?? Duration(seconds: current?.duration ?? 0);
+  Duration get duration => _trueLength(audio.duration) ?? Duration(seconds: current?.duration ?? 0);
+
+  /// Safari (iPhone and Mac) reads YouTube's audio files as twice as long as they are:
+  /// the progress bar runs to double the length, and at the real end the song just sits
+  /// there waiting for audio that never comes, so the next one never starts. Spotted by
+  /// comparing with the length YouTube gives for the song.
+  bool get _doubled {
+    final d = audio.duration, k = current?.duration;
+    if (d == null || k == null || k <= 0) return false;
+    final r = d.inMilliseconds / (k * 1000);
+    return r > 1.8 && r < 2.2;
+  }
+
+  Duration? _trueLength(Duration? d) => d == null ? null : (_doubled ? d ~/ 2 : d);
   Stream<Duration> get positionStream => audio.positionStream;
   List<Track> get upNext => index + 1 < queue.length ? queue.sublist(index + 1) : const [];
   bool isUserQueued(String id) => _userIds.contains(id);
@@ -66,7 +79,7 @@ class Player extends ChangeNotifier {
 
   /// For the web app's test hooks.
   String get debugState => 'state=${audio.processingState.name} audioPlaying=${audio.playing} load=$_loadSeq/$_loadedSeq want=$_wantPlay';
-  int _attempt = 0;
+  int _attempt = 0, _failedInARow = 0;
   Timer? _saveTimer;
 
   Future<void> init(MusicHandler h) async {
@@ -83,6 +96,29 @@ class Player extends ChangeNotifier {
       notifyListeners();
     });
     audio.playbackEventStream.listen((_) => handler.sync(), onError: (Object e, StackTrace _) => _onError(e));
+    // (where Safari has the length wrong, the real end has to be noticed here)
+    var endedEarly = '';
+    var lastPos = Duration.zero;
+    var movedAt = DateTime.now();
+    audio.positionStream.listen((pos) {
+      final id = current?.id ?? '';
+      if (pos != lastPos) {
+        lastPos = pos;
+        movedAt = DateTime.now();
+      }
+      if (!_doubled || _switching || !audio.playing) return;
+      // at the end, or stuck within a few seconds of it (out of audio)
+      final left = duration - pos;
+      final stuck = DateTime.now().difference(movedAt) > const Duration(seconds: 2);
+      if (left < const Duration(milliseconds: 300) || (stuck && left < const Duration(seconds: 4))) {
+        if (endedEarly != id) {
+          endedEarly = id;
+          _onComplete();
+        }
+      } else if (endedEarly == id && pos < duration - const Duration(seconds: 2)) {
+        endedEarly = ''; // played again from earlier (repeat one, or a seek back)
+      }
+    });
     audio.durationStream.listen((_) {
       handler.sync(mediaChanged: true);
       notifyListeners();
@@ -95,6 +131,24 @@ class Player extends ChangeNotifier {
   }
 
   // ---------------------------------------------------------------- public API
+
+  final _warmed = <String, DateTime>{};
+
+  /// Gets a song ready to start the moment it's played (a song likely to be played
+  /// soon: the next one, the top search result, one a finger has just touched).
+  void warm(String id) {
+    if (id.isEmpty || lib.isDownloaded(id) || current?.id == id) return;
+    final now = DateTime.now();
+    final last = _warmed[id];
+    if (last != null && now.difference(last) < const Duration(minutes: 5)) return;
+    _warmed[id] = now;
+    if (_warmed.length > 100) _warmed.remove(_warmed.keys.first);
+    if (isWeb) {
+      resolver.prefetch(id);
+    } else {
+      proxy.warm(id).ignore();
+    }
+  }
 
   Future<void> playList(List<Track> tracks, {int start = 0, bool? shuffled, String? context, String? route}) async {
     if (tracks.isEmpty) return;
@@ -428,6 +482,7 @@ class Player extends ChangeNotifier {
       notifyListeners();
       if (attempt == 0) lib.played(t);
       _attempt = 0;
+      _failedInARow = 0;
     } on PlayerInterruptedException {
       return;
     } catch (e) {
@@ -438,7 +493,7 @@ class Player extends ChangeNotifier {
     }
     // get ready for what's next
     final n = index + 1 < queue.length ? queue[index + 1] : null;
-    if (n != null && !lib.isDownloaded(n.id)) resolver.prefetch(n.id);
+    if (n != null && !lib.isDownloaded(n.id)) warm(n.id);
     if (index >= queue.length - 2 && autoplay && repeat == Repeat.off) _extend();
     if (Ytm.isVideoArt(t.art)) art.artFor(t);
     _saveState();
@@ -453,8 +508,17 @@ class Player extends ChangeNotifier {
       _load(startAt: audio.position, attempt: _attempt + 1);
       return;
     }
-    _errors.add('Couldn’t play “${t.title}”');
     _attempt = 0;
+    // one song that won't play: skip it. Several in a row: something's wrong with the
+    // connection, not the songs, so stop rather than run through the whole queue.
+    if (++_failedInARow >= 3) {
+      _failedInARow = 0;
+      _wantPlay = false;
+      _errors.add('Songs aren’t playing right now. Check your connection, then press play.');
+      notifyListeners();
+      return;
+    }
+    _errors.add('Couldn’t play “${t.title}”');
     if (index + 1 < queue.length) {
       Future.delayed(const Duration(milliseconds: 800), () {
         if (current == t) next();
@@ -479,7 +543,7 @@ class Player extends ChangeNotifier {
       lib.remember(add);
       _changed();
       final n = index + 1 < queue.length ? queue[index + 1] : null;
-      if (n != null) resolver.prefetch(n.id);
+      if (n != null) warm(n.id);
       return add.length;
     } catch (_) {
       return 0;
@@ -615,7 +679,7 @@ class MusicHandler extends BaseAudioHandler with SeekHandler {
     if (p == null) return;
     final t = p.current;
     if (t != null && (mediaChanged || t.id != _lastId)) {
-      final d = p.audio.duration ?? (t.duration != null ? Duration(seconds: t.duration!) : null);
+      final d = p._trueLength(p.audio.duration) ?? (t.duration != null ? Duration(seconds: t.duration!) : null);
       final shownArt = p.art.upgrade(t).art;
       if (t.id != _lastId || shownArt != _lastArt || d != _lastDuration) {
         _lastId = t.id;

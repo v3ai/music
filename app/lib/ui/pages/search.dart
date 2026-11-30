@@ -38,6 +38,7 @@ class _SearchPageState extends State<SearchPage> {
   void dispose() {
     if (SearchPage.testSearch == _use) SearchPage.testSearch = null;
     _debounce?.cancel();
+    _warmTimer?.cancel();
     _ctl.dispose();
     super.dispose();
   }
@@ -68,6 +69,18 @@ class _SearchPageState extends State<SearchPage> {
       _q = q;
       _filter = 'All';
       _results = App.ytm.search(q);
+    });
+  }
+
+  // the song most likely to be played next: ready to start at once (once the results
+  // have stayed on screen a moment, so typing doesn't fetch every half-typed search)
+  Timer? _warmTimer;
+  void _warmTop(SearchResults r) {
+    final top = r.top is Track ? r.top as Track : (r.songs.isEmpty ? null : r.songs.first);
+    if (top == null) return;
+    _warmTimer?.cancel();
+    _warmTimer = Timer(const Duration(milliseconds: 700), () {
+      if (mounted) App.player.warm(top.id);
     });
   }
 
@@ -150,6 +163,7 @@ class _SearchPageState extends State<SearchPage> {
         if (!s.hasData) return const Loading();
         final r = s.data!;
         if (r.isEmpty) return Message(icon: Icons.search_off_rounded, title: 'No results for “$_q”', text: 'Check the spelling, or try different words.');
+        _warmTop(r);
         return _resultsView(r, pad);
       },
     );
@@ -377,7 +391,8 @@ class _TopResult extends StatelessWidget {
       Track t => t.artistNames,
       _ => '',
     };
-    return Material(
+    final it = item;
+    return Listener(onPointerDown: it is Track ? (_) => App.player.warm(it.id) : null, child: Material(
       color: const Color(0xFF181818),
       borderRadius: BorderRadius.circular(8),
       child: InkWell(
@@ -423,6 +438,6 @@ class _TopResult extends StatelessWidget {
           ),
         ),
       ),
-    );
+    ));
   }
 }

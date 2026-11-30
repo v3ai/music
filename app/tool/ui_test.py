@@ -360,6 +360,8 @@ def main():
 
     def song_ends():
         before = state()
+        if before.get('rawDuration') and before.get('knownDuration'):
+            print(f"  (length: the browser says {before['rawDuration'] / 1000:.0f} s, YouTube {before['knownDuration']} s, the app uses {before['duration'] / 1000:.0f} s)", flush=True)
         test('seekEnd', '4')
         s = wait_for('the next song didn’t start after one ended', lambda s: s['id'] != before['id'] and s['playing'] and s['position'] > 1000, 40)
         last = d.js('window.__audioSrcs[window.__audioSrcs.length - 1]') or ''
@@ -370,6 +372,7 @@ def main():
     def pause_resume():
         tap('Pause', which=-1)
         wait_for('pausing didn’t pause', lambda s: not s['playing'], 5)
+        time.sleep(0.8)  # (two quick taps on one spot read as a double tap)
         tap('Play', which=-1)
         wait_for('play didn’t resume', lambda s: s['playing'], 10)
 

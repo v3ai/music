@@ -105,13 +105,10 @@ class StreamResolver {
     return f;
   }
 
-  /// Warm the cache for a song that is about to play (the web app: the server's).
+  /// The web app: ask the music server to get a song ready to start at once (see
+  /// StreamProxy.warm).
   void prefetch(String videoId) {
-    if (isWeb) {
-      _http.head(serverUrl('stream/$videoId')).ignore();
-    } else {
-      resolve(videoId).ignore();
-    }
+    if (isWeb) _http.head(serverUrl('stream/$videoId?warm')).ignore();
   }
 
   void forget(String videoId) => _cache.remove(videoId);

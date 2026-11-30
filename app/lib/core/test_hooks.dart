@@ -39,7 +39,9 @@ void installTestHooks() {
           'playing': p.playing,
           'loading': p.loading,
           'position': p.position.inMilliseconds,
-          'duration': p.audio.duration?.inMilliseconds,
+          'duration': p.audio.duration == null ? null : p.duration.inMilliseconds,
+          'rawDuration': p.audio.duration?.inMilliseconds,
+          'knownDuration': t?.duration,
           'index': p.index,
           'queue': p.queue.length,
           'next': p.upNext.take(3).map((t) => t.title).toList(),
@@ -53,7 +55,7 @@ void installTestHooks() {
         f(arg);
         return '"ok"';
       case 'seekEnd':
-        final d = App.player.audio.duration;
+        final d = App.player.audio.duration == null ? null : App.player.duration;
         if (d != null) App.player.audio.seek(d - Duration(seconds: int.tryParse(arg) ?? 5));
         return '"ok"';
     }

@@ -361,7 +361,8 @@ class _TrackTileState extends State<TrackTile> {
     final t = widget.track;
     final wide = isWide(context);
     final list = widget.siblings;
-    return ListenableBuilder(listenable: selection, builder: (context, _) => Watch(builder: (context) {
+    // a finger on the song: start getting it ready, before the tap is even finished
+    return Listener(onPointerDown: (_) => App.player.warm(t.id), child: ListenableBuilder(listenable: selection, builder: (context, _) => Watch(builder: (context) {
       final p = App.player;
       final isCurrent = p.current?.id == t.id;
       final picking = list != null && selection.active;
@@ -473,7 +474,7 @@ class _TrackTileState extends State<TrackTile> {
           ),
         ),
       );
-    }));
+    })));
   }
 }
 
@@ -524,7 +525,7 @@ class _ItemCardState extends State<ItemCard> {
     final i = widget.item;
     final w = widget.width;
     final isArtist = i is ArtistCard;
-    return MouseRegion(
+    return Listener(onPointerDown: i is Track ? (_) => App.player.warm(i.id) : null, child: MouseRegion(
       onEnter: (_) => setState(() => _hover = true),
       onExit: (_) => setState(() => _hover = false),
       cursor: SystemMouseCursors.click,
@@ -561,7 +562,7 @@ class _ItemCardState extends State<ItemCard> {
           ),
         ),
       ),
-    );
+    ));
   }
 }
 
