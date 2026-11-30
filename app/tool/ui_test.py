@@ -279,11 +279,24 @@ def main():
         return ok
 
     def sign_in():
+        me = """(() => { const x = new XMLHttpRequest(); x.open('GET', '/api/me', false); x.setRequestHeader('x-music', '1'); x.send(); return x.status + ' ' + x.responseText.slice(0, 60); })()"""
         for attempt in range(2):
             d.go(base + '/login')
             time.sleep(3)
-            d.js(f"(document.getElementById('user').value = {json.dumps(user)}, document.getElementById('password').value = {json.dumps(password)}, document.getElementById('f').submit(), 1)")
+            if attempt == 0:
+                # as a person would: fill in the form and send it
+                d.js(f"(document.getElementById('user').value = {json.dumps(user)}, document.getElementById('password').value = {json.dumps(password)}, document.getElementById('f').submit(), 1)")
+            else:
+                # the same request, sent from script
+                d.js(f"""(() => {{ const x = new XMLHttpRequest(); x.open('POST', '/login', false);
+                    x.setRequestHeader('content-type', 'application/x-www-form-urlencoded');
+                    x.send('user=' + encodeURIComponent({json.dumps(user)}) + '&password=' + encodeURIComponent({json.dumps(password)}));
+                    return x.status; }})()""")
             time.sleep(4)
+            try:
+                print(f'  (signed in? at {d.js("location.href")}, /api/me says {d.js(me)})', flush=True)
+            except Exception as e:
+                print('  (couldn’t check the sign-in:', str(e).splitlines()[0][:150], ')', flush=True)
             d.go(base + '/?test')
             end = time.time() + 45
             while time.time() < end:
