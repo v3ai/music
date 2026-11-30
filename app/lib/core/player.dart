@@ -56,18 +56,30 @@ class Player extends ChangeNotifier {
   Duration get position => _switching ? (_switchingAt ?? Duration.zero) : audio.position;
   Duration get duration => _trueLength(audio.duration) ?? Duration(seconds: current?.duration ?? 0);
 
-  /// Safari (iPhone and Mac) reads YouTube's audio files as twice as long as they are:
-  /// the progress bar runs to double the length, and at the real end the song just sits
-  /// there waiting for audio that never comes, so the next one never starts. Spotted by
-  /// comparing with the length YouTube gives for the song.
-  bool get _doubled {
-    final d = audio.duration, k = current?.duration;
-    if (d == null || k == null || k <= 0) return false;
-    final r = d.inMilliseconds / (k * 1000);
-    return r > 1.8 && r < 2.2;
+  /// Exact lengths of songs, from the music server (the web app).
+  final _realLength = <String, Duration>{};
+
+  /// How long the current song really is, as far as is known: from the music server,
+  /// else (to the second) from the list it came from.
+  Duration? get _known {
+    final t = current;
+    if (t == null) return null;
+    return _realLength[t.id] ?? (t.duration != null && t.duration! > 0 ? Duration(seconds: t.duration!) : null);
   }
 
-  Duration? _trueLength(Duration? d) => d == null ? null : (_doubled ? d ~/ 2 : d);
+  /// Safari (iPhone and Mac) guesses the length of YouTube's audio, and guesses long
+  /// (seen: 1.5 and 2 times): the progress bar ran past the middle only, and at the
+  /// real end the song sat waiting for audio that never comes, so the next one never
+  /// started. When the browser's length is clearly longer than the known one, the
+  /// known one is used.
+  bool get _overlong {
+    final d = audio.duration, k = _known;
+    if (d == null || k == null) return false;
+    final slack = Duration(milliseconds: max(3000, k.inMilliseconds ~/ 33));
+    return d > k + slack;
+  }
+
+  Duration? _trueLength(Duration? d) => d == null ? null : (_overlong ? _known : d);
   Stream<Duration> get positionStream => audio.positionStream;
   List<Track> get upNext => index + 1 < queue.length ? queue.sublist(index + 1) : const [];
   bool isUserQueued(String id) => _userIds.contains(id);
@@ -90,7 +102,13 @@ class Player extends ChangeNotifier {
     // playing/paused changes); act on it once, or a song gets skipped
     var ended = false;
     audio.playerStateStream.listen((s) {
-      final done = s.processingState == ProcessingState.completed;
+      var done = s.processingState == ProcessingState.completed;
+      // Safari with a too-long length: at the real end it waits for more audio (an
+      // event, which arrives even when the phone is locked and timers barely run)
+      final k = _known;
+      if (!done && s.playing && s.processingState == ProcessingState.buffering && !_switching && _overlong && k != null) {
+        done = audio.position >= k - const Duration(seconds: 4);
+      }
       if (done && !ended) _onComplete();
       ended = done;
       notifyListeners();
@@ -106,7 +124,7 @@ class Player extends ChangeNotifier {
         lastPos = pos;
         movedAt = DateTime.now();
       }
-      if (!_doubled || _switching || !audio.playing) return;
+      if (!_overlong || _switching || !audio.playing) return;
       // at the end, or stuck within a few seconds of it (out of audio)
       final left = duration - pos;
       final stuck = DateTime.now().difference(movedAt) > const Duration(seconds: 2);
@@ -144,7 +162,9 @@ class Player extends ChangeNotifier {
     _warmed[id] = now;
     if (_warmed.length > 100) _warmed.remove(_warmed.keys.first);
     if (isWeb) {
-      resolver.prefetch(id);
+      resolver.prefetch(id).then((d) {
+        if (d != null) _realLength[id] = d;
+      }).ignore();
     } else {
       proxy.warm(id).ignore();
     }
@@ -483,15 +503,21 @@ class Player extends ChangeNotifier {
       if (attempt == 0) lib.played(t);
       _attempt = 0;
       _failedInARow = 0;
-      // the web app needs the song's length (see [_doubled]); some lists don't give it
-      if (t.duration == null && isWeb) {
-        resolver.lengthOf(t.id).then((d) {
-          if (d == null || current?.id != t.id) return;
+      // the web app needs the song's exact length (see [_overlong])
+      if (isWeb) {
+        void learned(Duration? d) {
+          if (d == null) return;
+          _realLength[t.id] = d;
+          if (_realLength.length > 300) _realLength.remove(_realLength.keys.first);
+          if (current?.id != t.id) return;
           final i = queue.indexWhere((q) => q.id == t.id);
-          if (i >= 0) queue[i] = queue[i].copyWith(duration: (d.inMilliseconds / 1000).round());
+          if (i >= 0 && queue[i].duration == null) queue[i] = queue[i].copyWith(duration: (d.inMilliseconds / 1000).round());
           handler.sync(mediaChanged: true);
           notifyListeners();
-        }).ignore();
+        }
+
+        final have = _realLength[t.id];
+        have != null ? learned(have) : resolver.lengthOf(t.id).then(learned).ignore();
       }
     } on PlayerInterruptedException {
       return;

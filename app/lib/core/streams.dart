@@ -120,8 +120,16 @@ class StreamResolver {
 
   /// The web app: ask the music server to get a song ready to start at once (see
   /// StreamProxy.warm).
-  void prefetch(String videoId) {
-    if (isWeb) _http.head(serverUrl('stream/$videoId?warm')).ignore();
+  /// Returns how long the song is (the server says, along the way).
+  Future<Duration?> prefetch(String videoId) async {
+    if (!isWeb) return null;
+    try {
+      final r = await _http.head(serverUrl('stream/$videoId?warm')).timeout(const Duration(seconds: 20));
+      final ms = int.tryParse(r.headers['x-music-length'] ?? '');
+      return ms == null || ms <= 0 ? null : Duration(milliseconds: ms);
+    } catch (_) {
+      return null;
+    }
   }
 
   void forget(String videoId) => _cache.remove(videoId);

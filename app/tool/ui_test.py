@@ -393,11 +393,14 @@ def main():
             a.addEventListener('error', () => { r.error = a.error && a.error.code; });
             a.src = '/stream/XFkzRNyygfk' + q; r.el = a; a.load();
         }), 1)""")
-        time.sleep(8)
+        for _ in range(25):  # (slow connections: wait for both to know a length)
+            time.sleep(1)
+            if d.js("Object.values(window.__probe).every(r => r.meta || r.error)"):
+                break
         real = d.js("""(() => { const x = new XMLHttpRequest(); x.open('HEAD', '/stream/XFkzRNyygfk', false); x.send(); return +x.getResponseHeader('x-music-length') / 1000; })()""")
         d.js(f"(Object.values(window.__probe).forEach(r => {{ r.el.currentTime = {real} - 3; r.el.play().catch(e => r.play = String(e)); }}), 1)")
         time.sleep(10)
-        out = d.js("JSON.stringify(Object.fromEntries(Object.entries(window.__probe).map(([k, r]) => [k, {meta: r.meta, dur: r.dur, ended: r.ended, at: r.el.currentTime, error: r.error, play: r.play}])))")
+        out = d.js("JSON.stringify(Object.fromEntries(Object.entries(window.__probe).map(([k, r]) => [k, {meta: r.meta, dur: r.dur, now: r.el.duration, ended: r.ended, at: r.el.currentTime, error: r.error, play: r.play}])))")
         return f'real length {real} s; ' + out
 
     def pause_resume():
