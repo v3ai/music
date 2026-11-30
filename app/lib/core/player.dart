@@ -90,7 +90,7 @@ class Player extends ChangeNotifier {
   bool get _switching => _loadSeq != _loadedSeq;
 
   /// For the web app's test hooks.
-  String get debugState => 'state=${audio.processingState.name} audioPlaying=${audio.playing} load=$_loadSeq/$_loadedSeq want=$_wantPlay';
+  String get debugState => 'state=${audio.processingState.name} audioPlaying=${audio.playing} load=$_loadSeq/$_loadedSeq want=$_wantPlay${_extendError == null ? '' : ' radio: $_extendError'}';
   int _attempt = 0, _failedInARow = 0;
   Timer? _saveTimer;
 
@@ -562,30 +562,42 @@ class Player extends ChangeNotifier {
     }
   }
 
-  bool _extending = false;
 
   /// Append similar songs (YouTube Music radio) when the queue is about to run out.
-  Future<int> _extend({bool force = false}) async {
+  Future<int>? _extending;
+  String? _extendError;
+
+  /// Adds similar songs to the end of the queue. One already on its way is waited
+  /// for; a failed one is tried again (twice, a few seconds apart) before giving up.
+  Future<int> _extend({bool force = false}) {
     final seed = current;
-    if (seed == null || _extending || (!force && !autoplay)) return 0;
-    _extending = true;
-    try {
-      final radio = await ytm.radio(seed.id);
-      final have = queue.map((t) => t.id).toSet();
-      final add = radio.where((t) => !have.contains(t.id) && !isBlocked(t)).take(25).toList();
-      if (current != seed && !force) return 0;
-      queue.addAll(add);
-      autoIds.addAll(add.map((t) => t.id));
-      lib.remember(add);
-      _changed();
-      final n = index + 1 < queue.length ? queue[index + 1] : null;
-      if (n != null) warm(n.id);
-      return add.length;
-    } catch (_) {
-      return 0;
-    } finally {
-      _extending = false;
-    }
+    if (seed == null || (!force && !autoplay)) return Future.value(0);
+    return _extending ??= () async {
+      try {
+        for (var attempt = 0;; attempt++) {
+          try {
+            final radio = await ytm.radio(seed.id);
+            _extendError = null;
+            final have = queue.map((t) => t.id).toSet();
+            final add = radio.where((t) => !have.contains(t.id) && !isBlocked(t)).take(25).toList();
+            if (current != seed && !force) return 0;
+            queue.addAll(add);
+            autoIds.addAll(add.map((t) => t.id));
+            lib.remember(add);
+            _changed();
+            final n = index + 1 < queue.length ? queue[index + 1] : null;
+            if (n != null) warm(n.id);
+            return add.length;
+          } catch (e) {
+            _extendError = '$e'.split('\n').first;
+            if (attempt >= 2) return 0;
+            await Future.delayed(Duration(seconds: attempt == 0 ? 2 : 6));
+          }
+        }
+      } finally {
+        _extending = null;
+      }
+    }();
   }
 
   void _artChanged() {

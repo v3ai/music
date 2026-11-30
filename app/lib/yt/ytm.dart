@@ -356,6 +356,12 @@ class Ytm {
             isVideo: _isVideo(vt),
           ));
         }
+        // nothing at all: YouTube sent something else (a check, an error page); don't
+        // keep that for half an hour
+        if (tracks.isEmpty && lyricsId == null) {
+          final why = _text(nav(j, ['alerts', 0, 'alertRenderer', 'text']));
+          throw StateError('no songs from YouTube${why.isEmpty ? ' (it sent: ${j.keys.take(6).join(', ')})' : ': $why'}');
+        }
         return (tracks, lyricsId);
       });
 
