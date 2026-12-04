@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:ffi' show Abi;
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
@@ -81,7 +82,7 @@ class Updater extends ChangeNotifier {
     UpdateKind.android => 'music-android.apk',
     UpdateKind.windows => 'music-windows-setup.exe',
     UpdateKind.macos => 'music-macos.dmg',
-    UpdateKind.appimage => 'music-linux-x86_64.AppImage',
+    UpdateKind.appimage => Abi.current() == Abi.linuxArm64 ? 'music-linux-aarch64.AppImage' : 'music-linux-x86_64.AppImage',
     _ => null,
   };
 
