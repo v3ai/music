@@ -77,6 +77,7 @@
     <a class="dl" href="https://github.com/v3ai/music/releases/latest/download/music-windows-setup.exe"><b>Windows</b><span>Installer · Windows 10+</span></a>
     <a class="dl" href="https://github.com/v3ai/music/releases/latest/download/music-macos.dmg"><b>macOS</b><span>.dmg · macOS 12+</span></a>
     <a class="dl" href="https://github.com/v3ai/music/releases/latest/download/music-linux-x86_64.AppImage"><b>Linux</b><span>AppImage · x64</span></a>
+    <a class="dl" href="https://github.com/v3ai/music/releases/latest/download/music-linux-aarch64.AppImage"><b>Linux ARM64</b><span>AppImage · Linux phones, Raspberry Pi</span></a>
   </div>
 
   <figure class="shots">
@@ -135,7 +136,7 @@
     <p>You can <a href="install.sh" style="color:inherit">read the script</a> first. To remove music: <code>sudo apt remove music</code>.</p>
     <h3>Any other distro (AppImage)</h3>
     <ol>
-      <li>Download <code>music-linux-x86_64.AppImage</code>.</li>
+      <li>Download <code>music-linux-x86_64.AppImage</code> (<code>music-linux-aarch64.AppImage</code> on ARM64: Linux phones, Raspberry Pi; on a Vera phone just tap it and choose <b>Install</b>).</li>
       <li>Allow it to run: right-click it → <b>Properties</b> → <b>Allow executing as program</b> (or <code>chmod +x music-linux-x86_64.AppImage</code>).</li>
       <li>Double-click it. music adds itself to your app menu, so next time just open it from there.</li>
     </ol>
@@ -175,12 +176,13 @@
     windows: ['Download for Windows', 'music-windows-setup.exe'],
     macos: ['Download for Mac', 'music-macos.dmg'],
     linux: ['Download for Linux', 'music-linux-x86_64.AppImage'],
+    linuxArm: ['Download for Linux', 'music-linux-aarch64.AppImage'],
   };
   const os = /Android/i.test(ua) ? 'android'
     : /iPhone|iPad|iPod/i.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1) ? 'ios'
     : /Windows/i.test(ua) ? 'windows'
     : /Mac OS X|Macintosh/i.test(ua) ? 'macos'
-    : /Linux|X11|CrOS/i.test(ua) ? 'linux' : null;
+    : /Linux|X11|CrOS/i.test(ua) ? (/aarch64|arm64|armv8/i.test(ua) ? 'linuxArm' : 'linux') : null;
 
   const $ = (id) => document.getElementById(id);
   const store = (k, v) => {
@@ -230,7 +232,7 @@
     const [label, file] = plats[os];
     $('main-label').textContent = label;
     $('main-dl').href = REL + file;
-    const help = $('h-' + os);
+    const help = $('h-' + (os === 'linuxArm' ? 'linux' : os));
     if (help) help.open = true;
 
     const open = $('open-app');

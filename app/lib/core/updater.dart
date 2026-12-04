@@ -81,7 +81,8 @@ class Updater extends ChangeNotifier {
     UpdateKind.android => 'music-android.apk',
     UpdateKind.windows => 'music-windows-setup.exe',
     UpdateKind.macos => 'music-macos.dmg',
-    UpdateKind.appimage => 'music-linux-x86_64.AppImage',
+    // Platform.version ends in 'on "linux_arm64"' on ARM (dart:ffi's Abi would break the web build).
+    UpdateKind.appimage => Platform.version.contains('linux_arm64') ? 'music-linux-aarch64.AppImage' : 'music-linux-x86_64.AppImage',
     _ => null,
   };
 
