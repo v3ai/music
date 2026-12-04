@@ -72,7 +72,7 @@ jobs:
       - run: sh packaging/linux/build-appimage.sh "${GITHUB_REF_NAME#v}" ../dist
       # the .deb and the apt repository are amd64 only
       - if: matrix.arch == 'x64'
-        run: sh packaging/linux/build-deb.sh "$(echo "${GITHUB_REF_NAME#v}" | sed 's/^build-//; s/^[^0-9]*$/0.0.0/')" ../dist
+        run: sh packaging/linux/build-deb.sh "$(echo "${GITHUB_REF_NAME#v}" | sed 's/^build-//; /^[0-9]/!s/.*/0.0.0/')" ../dist
       # The release doubles as an apt repository (see site/install.sh); its index must be signed.
       - name: Sign apt index
         if: matrix.arch == 'x64'
