@@ -1,5 +1,6 @@
 import 'dart:math' as math;
 
+import 'package:flutter/gestures.dart';
 import 'package:flutter/rendering.dart' show ScrollDirection;
 import 'package:flutter/scheduler.dart';
 import 'package:material_ui/material_ui.dart';
@@ -54,6 +55,16 @@ class _SheetViewState extends State<SheetView> with SingleTickerProviderStateMix
     return (_beats.last / (dur * .92 / 60)).clamp(30, 300).toDouble();
   }
   String? _layoutKey;
+  List<ChordShape> _shapes = const []; // the diagrams shown above the sheet
+  final _chordTaps = <String, TapGestureRecognizer>{}; // one per chord name
+
+  /// Tapping a chord name in the sheet shows its diagram.
+  TapGestureRecognizer _tapFor(String name) => _chordTaps.putIfAbsent(name, () => TapGestureRecognizer()..onTapUp = (d) => _showChord(name, d.globalPosition));
+
+  void _showChord(String name, Offset at) {
+    final shape = _shapes.where((s) => s.name.trim() == name).firstOrNull ?? shapeFor(name);
+    showChordPopup(context, name, shape, at);
+  }
 
   @override
   void initState() {
@@ -266,6 +277,9 @@ class _SheetViewState extends State<SheetView> with SingleTickerProviderStateMix
     App.player.removeListener(_playState);
     _ticker.dispose();
     _scroll.dispose();
+    for (final r in _chordTaps.values) {
+      r.dispose();
+    }
     super.dispose();
   }
 
@@ -430,6 +444,7 @@ class _SheetViewState extends State<SheetView> with SingleTickerProviderStateMix
               for (final name in {for (final m in RegExp(r'\[ch\](.*?)\[/ch\]').allMatches(content)) m.group(1)!.trim()})
                 ?shapeFor(name),
             ];
+      _shapes = shapes;
       return NotificationListener<UserScrollNotification>(
         onNotification: _onScroll,
         child: ShaderMask(
@@ -460,7 +475,19 @@ class _SheetViewState extends State<SheetView> with SingleTickerProviderStateMix
                     height: 112,
                     child: ListView(
                       scrollDirection: Axis.horizontal,
-                      children: [for (final ch in shapes) Padding(padding: const EdgeInsets.only(right: 14), child: ChordDiagram(ch))],
+                      children: [
+                        for (final ch in shapes)
+                          Padding(
+                            padding: const EdgeInsets.only(right: 14),
+                            child: MouseRegion(
+                              cursor: SystemMouseCursors.click,
+                              child: GestureDetector(
+                                onTapUp: (d) => showChordPopup(context, ch.name, ch, d.globalPosition),
+                                child: ChordDiagram(ch),
+                              ),
+                            ),
+                          ),
+                      ],
                     ),
                   ),
                 if (shapes.isNotEmpty) const SizedBox(height: 10),
@@ -495,7 +522,9 @@ class _SheetViewState extends State<SheetView> with SingleTickerProviderStateMix
     var at = 0;
     for (final (a, b) in l.chords) {
       if (a > at) spans.add(TextSpan(text: l.text.substring(at, a)));
-      spans.add(TextSpan(text: l.text.substring(a, b), style: chord));
+      final name = l.text.substring(a, b);
+      final tap = name.trim().isEmpty ? null : _tapFor(name.trim());
+      spans.add(TextSpan(text: name, style: chord, recognizer: tap, mouseCursor: tap == null ? null : SystemMouseCursors.click));
       at = b;
     }
     if (at < l.text.length) spans.add(TextSpan(text: l.text.substring(at)));
@@ -695,8 +724,9 @@ class ChordDiagram extends StatelessWidget {
 }
 
 class _ChordPainter extends CustomPainter {
-  _ChordPainter(this.s);
+  _ChordPainter(this.s, {this.fingers = false});
   final ChordShape s;
+  final bool fingers; // number the dots with the finger that plays them
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -743,7 +773,10 @@ class _ChordPainter extends CustomPainter {
       } else {
         final r = f - base;
         if (r < 0 || r >= rows) continue;
-        canvas.drawCircle(Offset(x, top + (r + .5) * dy), math.min(dx, dy) * .36, dot);
+        final at = Offset(x, top + (r + .5) * dy), radius = math.min(dx, dy) * .36;
+        canvas.drawCircle(at, radius, dot);
+        final finger = i < s.fingers.length ? s.fingers[i] : 0;
+        if (fingers && finger > 0) _text(canvas, '$finger', at, radius * 1.35, Colors.black);
       }
     }
   }
@@ -760,5 +793,96 @@ class _ChordPainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(_ChordPainter old) => old.s != s;
+  bool shouldRepaint(_ChordPainter old) => old.s != s || old.fingers != fingers;
+}
+
+// ---------------------------------------------------------------- chord popup
+
+/// A big diagram of [name] next to [at] (a global position, where it was tapped).
+/// Tap anywhere to close it.
+Future<void> showChordPopup(BuildContext context, String name, ChordShape? shape, Offset at) {
+  final overlay = Navigator.of(context, rootNavigator: true).overlay!.context.findRenderObject() as RenderBox;
+  final local = overlay.globalToLocal(at);
+  return showGeneralDialog<void>(
+    context: context,
+    useRootNavigator: true,
+    barrierDismissible: true,
+    barrierLabel: 'Close',
+    barrierColor: Colors.black26,
+    transitionDuration: const Duration(milliseconds: 120),
+    transitionBuilder: (c, a, _, child) => FadeTransition(
+      opacity: a,
+      child: ScaleTransition(scale: Tween(begin: .92, end: 1.0).animate(CurvedAnimation(parent: a, curve: Curves.easeOut)), child: child),
+    ),
+    pageBuilder: (c, _, _) => CustomSingleChildLayout(
+      delegate: _PopoverLayout(local, MediaQuery.paddingOf(c)),
+      child: GestureDetector(
+        onTap: () => Navigator.pop(c),
+        child: _ChordCard(name, shape),
+      ),
+    ),
+  );
+}
+
+class _ChordCard extends StatelessWidget {
+  const _ChordCard(this.name, this.shape);
+  final String name;
+  final ChordShape? shape;
+  @override
+  Widget build(BuildContext context) {
+    final s = shape;
+    return Material(
+      color: C.raised,
+      elevation: 12,
+      borderRadius: BorderRadius.circular(12),
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(20, 14, 20, 16),
+        child: Column(mainAxisSize: MainAxisSize.min, children: [
+          Text(name, style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 20, color: C.text)),
+          const SizedBox(height: 10),
+          if (s == null || s.frets.length < 2)
+            const SizedBox(
+              width: 150,
+              child: Text('No diagram for this chord', textAlign: TextAlign.center, style: subtle),
+            )
+          else ...[
+            // the small diagram's drawing, scaled up
+            SizedBox(
+              width: 150,
+              height: 150 * 86 / 66,
+              child: FittedBox(child: CustomPaint(size: const Size(66, 86), painter: _ChordPainter(s, fingers: true))),
+            ),
+            const SizedBox(height: 8),
+            Text(
+              [for (final f in s.frets) f < 0 ? 'x' : '$f'].join(' '),
+              style: const TextStyle(fontFamily: _mono, fontSize: 13, color: C.sub, fontWeight: FontWeight.w700),
+            ),
+          ],
+        ]),
+      ),
+    );
+  }
+}
+
+/// Puts the popup just below the tap, or above it when there's no room below.
+class _PopoverLayout extends SingleChildLayoutDelegate {
+  _PopoverLayout(this.at, this.insets);
+  final Offset at;
+  final EdgeInsets insets;
+
+  @override
+  BoxConstraints getConstraintsForChild(BoxConstraints constraints) => constraints.loosen();
+
+  @override
+  Offset getPositionForChild(Size size, Size child) {
+    const gap = 16.0, margin = 8.0;
+    final x = (at.dx - child.width / 2).clamp(margin, math.max(margin, size.width - child.width - margin)).toDouble();
+    final below = at.dy + gap;
+    final top = insets.top + margin, bottom = size.height - insets.bottom - margin;
+    final y = below + child.height <= bottom ? below : math.max(top, at.dy - gap - child.height);
+    return Offset(x, y);
+  }
+
+  @override
+  bool shouldRelayout(_PopoverLayout old) => old.at != at || old.insets != insets;
 }
