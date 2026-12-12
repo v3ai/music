@@ -17,7 +17,7 @@ It looks and works like a normal streaming app: home feed, search, albums, artis
 - **Back up and restore** your library to a file (Settings → Your library).
 - **Sleep timer**, **reshuffle** what's up next, and **artists you don't want to hear** kept out of autoplay and radio.
 - **Pick several songs** (long-press, or Ctrl/Shift-click) to queue, like, download or add them to a playlist at once.
-- **Guitar tabs and chords** from [Ultimate Guitar](https://www.ultimate-guitar.com): the best-rated tab or chord sheet for the song, with chord diagrams (tap any chord name for a big one), capo and tuning, scrolling along as it plays, and moved to any key (chord names, diagrams and tab frets). The menu lists every version (tabs, chords, bass, ukulele), plus [Songsterr](https://www.songsterr.com) tabs that follow the song bar by bar (tap a bar to jump there, nudge the timing with − / +).
+- **Guitar tabs and chords** from [Ultimate Guitar](https://www.ultimate-guitar.com): the best-rated tab or chord sheet for the song, with chord diagrams (the shapes the sheet itself writes out, like "Asus4 x02230", when it has them; tap any chord name for a big one), capo and tuning, scrolling along as it plays, and moved to any key (chord names, diagrams and tab frets). The menu lists every version (tabs, chords, bass, ukulele), plus [Songsterr](https://www.songsterr.com) tabs that follow the song bar by bar (tap a bar to jump there, nudge the timing with − / +).
 
 ## Screenshots
 

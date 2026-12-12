@@ -6,6 +6,7 @@ import 'package:flutter/scheduler.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../core/app.dart';
+import '../core/sheet_chords.dart';
 import '../core/tabs.dart';
 import '../core/transpose.dart';
 import '../core/ug.dart';
@@ -58,12 +59,26 @@ class _SheetViewState extends State<SheetView> with SingleTickerProviderStateMix
   List<ChordShape> _shapes = const []; // the diagrams shown above the sheet
   final _chordTaps = <String, TapGestureRecognizer>{}; // one per chord name
 
+  // Shapes the sheet writes out itself ("Asus4  x02230"): how this song is played.
+  // [_own] has them in the current key (the ones that can move, after transposing).
+  Map<String, ChordShape> _written = const {};
+  String? _writtenFor;
+  Map<String, ChordShape> _own = const {};
+
+  int get _strings => widget.version.type.contains('Ukulele') || widget.version.type.contains('Bass') ? 4 : 6;
+
+  String? _noteFor(ChordShape? s) => s == null || !identical(_own[s.name], s)
+      ? null
+      : _semis == 0
+      ? 'As written in this sheet'
+      : 'This sheet’s shape, moved to the new key';
+
   /// Tapping a chord name in the sheet shows its diagram.
   TapGestureRecognizer _tapFor(String name) => _chordTaps.putIfAbsent(name, () => TapGestureRecognizer()..onTapUp = (d) => _showChord(name, d.globalPosition));
 
   void _showChord(String name, Offset at) {
-    final shape = _shapes.where((s) => s.name.trim() == name).firstOrNull ?? shapeFor(name);
-    showChordPopup(context, name, shape, at);
+    final shape = _own[name] ?? _shapes.where((s) => s.name.trim() == name).firstOrNull ?? shapeFor(name);
+    showChordPopup(context, name, shape, at, note: _noteFor(shape));
   }
 
   @override
@@ -397,7 +412,7 @@ class _SheetViewState extends State<SheetView> with SingleTickerProviderStateMix
       // re-time the sheet when its layout changes (first build, resize, transpose)
       final lk = '${box.maxWidth.round()}x$size/$semis';
       if (lk != _layoutKey) {
-        final weights = sheetBeats(lines);
+        final weights = sheetBeats(lines, strings: _strings);
         final paced = [
           for (var i = 0; i < lines.length; i++)
             if (weights[i] > 0) i,
@@ -409,7 +424,7 @@ class _SheetViewState extends State<SheetView> with SingleTickerProviderStateMix
         if (semis != 0 && beats.last > 0) {
           // time it as written: a new key can wrap tab lines differently, which
           // mustn't change how long the sheet takes (or which tempo it settles on)
-          final asWritten = sheetBeats(layoutSheet(sheet.content, math.max(20, cols))).fold<double>(0, (a, b) => a + b);
+          final asWritten = sheetBeats(layoutSheet(sheet.content, math.max(20, cols)), strings: _strings).fold<double>(0, (a, b) => a + b);
           if (asWritten > 0) beats = [for (final b in beats) b * asWritten / beats.last];
         }
         final first = _layoutKey == null;
@@ -437,13 +452,29 @@ class _SheetViewState extends State<SheetView> with SingleTickerProviderStateMix
           semis == 0 ? 'Key ${sheet.key}' : 'Key ${transposeKey(sheet.key!, semis, spelling: spellingOf([sheet.key!]))} (from ${sheet.key})',
         if (_songBpm != null) '${_songBpm!.round()} BPM',
       ];
-      // the sheet's own shapes; after transposing, standard shapes for the new chords
-      final shapes = semis == 0 || sheet.chords.isEmpty
-          ? sheet.chords
-          : [
-              for (final name in {for (final m in RegExp(r'\[ch\](.*?)\[/ch\]').allMatches(content)) m.group(1)!.trim()})
-                ?shapeFor(name),
-            ];
+      // Diagrams: the shapes the sheet writes out, then UG's for the sheet, then
+      // standard ones. After transposing, the written shapes that can move (no open
+      // strings) move with it.
+      if (_writtenFor != sheet.content) {
+        _writtenFor = sheet.content;
+        _written = sheetChordShapes(sheet.content, strings: _strings);
+      }
+      final spelling = spellingOf([for (final m in _chordRe.allMatches(sheet.content)) m.group(1)!]);
+      final own = semis == 0
+          ? _written
+          : {
+              for (final m in [for (final w in _written.values) ?moveShape(w, semis, transposeChord(w.name, semis, spelling: spelling))]) m.name: m,
+            };
+      _own = own;
+      final used = {for (final m in _chordRe.allMatches(content)) m.group(1)!.trim()};
+      final List<ChordShape> shapes;
+      if (sheet.chords.isEmpty) {
+        shapes = [for (final n in used) ?own[n]];
+      } else if (semis == 0) {
+        shapes = [for (final c in sheet.chords) own[c.name.trim()] ?? c];
+      } else {
+        shapes = [for (final n in used) ?(own[n] ?? shapeFor(n))];
+      }
       _shapes = shapes;
       return NotificationListener<UserScrollNotification>(
         onNotification: _onScroll,
@@ -482,7 +513,7 @@ class _SheetViewState extends State<SheetView> with SingleTickerProviderStateMix
                             child: MouseRegion(
                               cursor: SystemMouseCursors.click,
                               child: GestureDetector(
-                                onTapUp: (d) => showChordPopup(context, ch.name, ch, d.globalPosition),
+                                onTapUp: (d) => showChordPopup(context, ch.name, ch, d.globalPosition, note: _noteFor(ch)),
                                 child: ChordDiagram(ch),
                               ),
                             ),
@@ -678,8 +709,9 @@ List<SheetLine> _wrapBlock(List<SheetLine> block, int cols) {
 }
 
 /// How many beats each line takes to play (0 = no time of its own): a tab row its
-/// bars (in 4/4), a chord line a bar per chord. Lyrics ride along with their chords.
-List<double> sheetBeats(List<SheetLine> lines) {
+/// bars (in 4/4), a chord line a bar per chord. Lyrics ride along with their chords,
+/// and lines that spell out chord shapes ("A  x02220") aren't played.
+List<double> sheetBeats(List<SheetLine> lines, {int strings = 6}) {
   final out = List<double>.filled(lines.length, 0);
   for (var i = 0; i < lines.length; i++) {
     final l = lines[i];
@@ -687,7 +719,7 @@ List<double> sheetBeats(List<SheetLine> lines) {
       if (i > 0 && lines[i - 1].tab) continue; // one count per row of strings
       final bars = '|'.allMatches(l.text.replaceAll('||', '|')).length - 1;
       out[i] = 4.0 * math.max(1, bars);
-    } else if (l.chords.isNotEmpty) {
+    } else if (l.chords.isNotEmpty && !isChordDefinitionLine(l.text, chords: l.chords.length, strings: strings)) {
       out[i] = 4.0 * l.chords.length;
     }
   }
@@ -800,7 +832,8 @@ class _ChordPainter extends CustomPainter {
 
 /// A big diagram of [name] next to [at] (a global position, where it was tapped).
 /// Tap anywhere to close it.
-Future<void> showChordPopup(BuildContext context, String name, ChordShape? shape, Offset at) {
+/// [note] says where the shape comes from, if that's worth saying.
+Future<void> showChordPopup(BuildContext context, String name, ChordShape? shape, Offset at, {String? note}) {
   final overlay = Navigator.of(context, rootNavigator: true).overlay!.context.findRenderObject() as RenderBox;
   final local = overlay.globalToLocal(at);
   return showGeneralDialog<void>(
@@ -818,16 +851,17 @@ Future<void> showChordPopup(BuildContext context, String name, ChordShape? shape
       delegate: _PopoverLayout(local, MediaQuery.paddingOf(c)),
       child: GestureDetector(
         onTap: () => Navigator.pop(c),
-        child: _ChordCard(name, shape),
+        child: _ChordCard(name, shape, note),
       ),
     ),
   );
 }
 
 class _ChordCard extends StatelessWidget {
-  const _ChordCard(this.name, this.shape);
+  const _ChordCard(this.name, this.shape, this.note);
   final String name;
   final ChordShape? shape;
+  final String? note;
   @override
   Widget build(BuildContext context) {
     final s = shape;
@@ -839,6 +873,10 @@ class _ChordCard extends StatelessWidget {
         padding: const EdgeInsets.fromLTRB(20, 14, 20, 16),
         child: Column(mainAxisSize: MainAxisSize.min, children: [
           Text(name, style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 20, color: C.text)),
+          if (note != null) ...[
+            const SizedBox(height: 2),
+            Text(note!, style: subtle.copyWith(fontSize: 12)),
+          ],
           const SizedBox(height: 10),
           if (s == null || s.frets.length < 2)
             const SizedBox(
