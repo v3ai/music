@@ -13,6 +13,10 @@ LibraryStore? serverStore() => null;
 
 bool webOnPhone() => false;
 
+/// Whether this is Safari (or another browser on an iPhone, all Safari inside), which
+/// plays HLS playlists itself.
+bool webPlaysHls() => false;
+
 /// Calls [f] whenever the web app comes back into view.
 void onVisible(void Function() f) {}
 

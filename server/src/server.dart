@@ -88,7 +88,7 @@ class MusicServer {
       if (path == '/api/library') return _library(req, user);
       if (path == '/relay') return _relay(req);
       final id = req.uri.pathSegments.length == 2 ? req.uri.pathSegments[1] : '';
-      if (!_videoId.hasMatch(id)) return _text(req.response, HttpStatus.notFound, 'No such song');
+      if (!_videoId.hasMatch(id.endsWith('.m3u8') ? id.substring(0, id.length - 5) : id)) return _text(req.response, HttpStatus.notFound, 'No such song');
       return proxy.handle(req);
     }
     return _static(req, user);

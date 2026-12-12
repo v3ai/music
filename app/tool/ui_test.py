@@ -359,10 +359,17 @@ def main():
             raise Failed(f'the title changed to “{s["title"]}” but the audio still plays {last}')
         return f"“{before['title']}” → “{s['title']}”"
 
+    def right_length(s):
+        # (Safari has taken the part of a song that had arrived for all of it)
+        raw, known = (s.get('rawDuration') or 0) / 1000, s['knownDuration']
+        if abs(raw - known) > 2:
+            raise Failed(f'the browser has the song’s length wrong: {raw:.1f} s, it’s {known} s')
+
     def song_ends():
         before = state()
         if before.get('rawDuration') and before.get('knownDuration'):
             print(f"  (length: the browser says {before['rawDuration'] / 1000:.0f} s, YouTube {before['knownDuration']} s, the app uses {before['duration'] / 1000:.0f} s)", flush=True)
+        right_length(before)
         test('seekEnd', '4')
         s = wait_for('the next song didn’t start after one ended', lambda s: s['id'] != before['id'] and s['playing'] and s['position'] > 1000, 40)
         last = d.js('window.__audioSrcs[window.__audioSrcs.length - 1]') or ''
@@ -377,16 +384,18 @@ def main():
         s = wait_for('the song without a length didn’t start', lambda s: s['id'] == 'XFkzRNyygfk' and s['playing'] and s['position'] > 1000, 30)
         s = wait_for('the app never learned the song’s length', lambda s: s.get('knownDuration'), 15)
         note = f"browser says {(s.get('rawDuration') or 0) / 1000:.0f} s, YouTube {s['knownDuration']} s, the app uses {(s['duration'] or 0) / 1000:.0f} s"
+        right_length(s)
         wait_for('the next song wasn’t lined up', lambda s: s['queue'] > 1, 30)
         test('seekEnd', '4')
         wait_for(f'the next song didn’t start after one ended ({note})', lambda s: s['id'] != 'XFkzRNyygfk' and s['playing'], 40)
         return note
 
     def length_probe():
-        # how this browser reads a song's length, as served (MP4 header's lengths zeroed)
-        # and as YouTube sends it (?fix=no), and whether it says when the song has ended
-        d.js("""(window.__probe = {}, ['', '?fix=no'].forEach(q => {
-            const r = window.__probe[q ? 'as YouTube sends it' : 'as served'] = {};
+        # how this browser reads a song's length: as a playlist (what Safari gets), as the
+        # plain file (MP4 header's lengths zeroed) and as YouTube sends it (?fix=no), and
+        # whether it says when the song has ended
+        d.js("""(window.__probe = {}, Object.entries({'playlist': '.m3u8', 'plain file': '', 'as YouTube sends it': '?fix=no'}).forEach(([name, q]) => {
+            const r = window.__probe[name] = {};
             const a = new Audio(); a.muted = true; a.preload = 'auto';
             a.addEventListener('loadedmetadata', () => { r.meta = a.duration; });
             a.addEventListener('durationchange', () => { r.dur = a.duration; });

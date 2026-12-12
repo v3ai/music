@@ -33,8 +33,10 @@ class StreamProxy {
 
   int get port => _server!.port;
 
-  /// Where the player gets a song (the web app: from the music server).
+  /// Where the player gets a song (the web app: from the music server). Safari gets a
+  /// playlist (see [playlist]); if that won't play, the second try is the plain file.
   Uri urlFor(String videoId, {int attempt = 0}) {
+    if (isWeb && attempt == 0 && webPlaysHls()) return serverUrl('stream/$videoId.m3u8');
     final path = 'stream/$videoId${attempt > 0 ? '?r=$attempt' : ''}';
     return isWeb ? serverUrl(path) : Uri.parse('http://127.0.0.1:$port/$path');
   }
@@ -137,8 +139,78 @@ class StreamProxy {
     return changed;
   }
 
+  /// An HLS playlist for a fragmented MP4, made from the index (sidx) at its start:
+  /// each fragment is a part of the file at [url], with its exact length. Null if
+  /// [head], the start of the file, has no such index.
+  ///
+  /// For Safari: given the file itself, it takes the fragments that have arrived when
+  /// it first looks for the whole song (40 s of a 237 s one, on a slow connection) and
+  /// never looks again, so the song stopped early or got stuck. The playlist says how
+  /// long the song is before any audio arrives.
+  static String? playlist(Uint8List head, String url) {
+    final d = ByteData.sublistView(head);
+    var off = 0, moovEnd = 0;
+    while (off + 8 <= head.length) {
+      final size = d.getUint32(off);
+      final type = String.fromCharCodes(head, off + 4, off + 8);
+      if (size < 8 || off + size > head.length) return null;
+      if (type == 'moov') moovEnd = off + size;
+      if (type != 'sidx') {
+        off += size;
+        continue;
+      }
+      if (moovEnd == 0 || size < 32) return null;
+      final wide = head[off + 8] != 0; // version 1: 64-bit times
+      final timescale = d.getUint32(off + 16);
+      var at = off + (wide ? 28 : 24);
+      if (timescale == 0 || off + size < at + (wide ? 12 : 8)) return null;
+      var pos = off + size + (wide ? d.getUint64(at) : d.getUint32(at));
+      at += wide ? 8 : 4;
+      final count = d.getUint16(at + 2);
+      at += 4;
+      if (count == 0 || at + count * 12 > off + size) return null;
+      var longest = 0.0;
+      final parts = StringBuffer();
+      for (var i = 0; i < count; i++, at += 12) {
+        final ref = d.getUint32(at);
+        if (ref & 0x80000000 != 0) return null; // an index of indexes
+        final secs = d.getUint32(at + 4) / timescale;
+        longest = max(longest, secs);
+        parts.write('#EXTINF:${secs.toStringAsFixed(6)},\n#EXT-X-BYTERANGE:$ref@$pos\n$url\n');
+        pos += ref;
+      }
+      return '#EXTM3U\n#EXT-X-VERSION:7\n#EXT-X-TARGETDURATION:${longest.ceil()}\n'
+          '#EXT-X-PLAYLIST-TYPE:VOD\n#EXT-X-INDEPENDENT-SEGMENTS\n'
+          '#EXT-X-MAP:URI="$url",BYTERANGE="$moovEnd@0"\n$parts#EXT-X-ENDLIST\n';
+    }
+    return null;
+  }
+
+  Future<void> _servePlaylist(HttpResponse res, String id, bool head) async {
+    await warm(id); // (the first parts come from here too)
+    final start = await _heads[id];
+    if (start == null) {
+      res.statusCode = HttpStatus.badGateway;
+      return res.close();
+    }
+    final list = start.info.mime == 'audio/mp4' ? playlist(start.bytes, id) : null;
+    if (list == null) {
+      // no index to make one from: the plain file
+      res.statusCode = HttpStatus.found;
+      res.headers.set(HttpHeaders.locationHeader, '/stream/$id');
+      return res.close();
+    }
+    res.headers
+      ..contentType = ContentType('application', 'vnd.apple.mpegurl')
+      ..set(HttpHeaders.cacheControlHeader, 'no-cache')
+      ..contentLength = list.length;
+    if (!head) res.write(list);
+    return res.close();
+  }
+
   /// Serves `/stream/<video id>` (with ranges, for seeking): the downloaded copy if
   /// there is one, otherwise the audio from YouTube. The music server uses it too.
+  /// `/stream/<video id>.m3u8` is the same song as a [playlist].
   Future<void> handle(HttpRequest req) async {
     final res = req.response;
     final seg = req.uri.pathSegments;
@@ -146,8 +218,9 @@ class StreamProxy {
       res.statusCode = HttpStatus.notFound;
       return res.close();
     }
-    final id = seg[1];
     final head = req.method == 'HEAD';
+    if (seg[1].endsWith('.m3u8')) return _servePlaylist(res, seg[1].substring(0, seg[1].length - 5), head);
+    final id = seg[1];
     final range = _parseRange(req.headers.value(HttpHeaders.rangeHeader));
 
     final path = localFile(id);
