@@ -38,6 +38,8 @@
         get: function () { return d.get.call(this); },
         set: function (v) {
           window.__audioSrcs.push(String(v));
+          // (the app's own player; the test's have relative addresses)
+          if (/^http/.test(String(v))) window.__player = this;
           if (!this.__watched) {
             this.__watched = true;
             this.addEventListener('error', function () {
@@ -47,14 +49,22 @@
             // what the browser does around a song's end (and its length)
             var el = this;
             window.__audioLog = window.__audioLog || [];
-            ['loadedmetadata', 'durationchange', 'ended', 'pause', 'play', 'waiting', 'stalled', 'suspend', 'seeking', 'seeked', 'emptied'].forEach(function (t) {
-              el.addEventListener(t, function () {
+            var log = function (t) {
                 var b = el.buffered, r = [];
                 for (var i = 0; i < b.length; i++) r.push(b.start(i).toFixed(1) + '-' + b.end(i).toFixed(1));
-                window.__audioLog.push(t + ' t=' + el.currentTime.toFixed(2) + ' d=' + el.duration.toFixed(2) + ' rs=' + el.readyState + ' ns=' + el.networkState + ' buf=' + r.join(',') + ' ' + String(el.currentSrc).split('/').pop());
-                if (window.__audioLog.length > 300) window.__audioLog.shift();
-              });
+                window.__audioLog.push((performance.now() / 1000).toFixed(1) + ' ' + t + (el.paused ? ' (paused)' : '') + ' t=' + el.currentTime.toFixed(2) + ' d=' + el.duration.toFixed(2) + ' rs=' + el.readyState + ' ns=' + el.networkState + ' buf=' + r.join(',') + ' ' + String(el.currentSrc).split('/').pop());
+                if (window.__audioLog.length > 600) window.__audioLog.shift();
+            };
+            ['loadedmetadata', 'durationchange', 'ended', 'pause', 'play', 'playing', 'canplaythrough', 'waiting', 'stalled', 'suspend', 'seeking', 'seeked', 'emptied'].forEach(function (t) {
+              el.addEventListener(t, function () { log(t); });
             });
+            // whether the browser lets it play
+            el.play = function () {
+              log('play()');
+              var p = HTMLMediaElement.prototype.play.call(el);
+              p.then(function () { log('play() ok'); }, function (e) { log('play() refused: ' + e.name + ' ' + e.message); });
+              return p;
+            };
           }
           d.set.call(this, v);
         }

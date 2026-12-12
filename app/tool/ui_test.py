@@ -262,6 +262,20 @@ def main():
         log = d.js('(window.__audioLog || []).slice(-14)') or []
         raise Failed(f'{what} (state: {json.dumps(state())[:400]})' + (f' — page errors: {errs}' if errs else '') + ('\n      audio: ' + '\n      audio: '.join(log) if log else ''))
 
+    def really_plays(what, secs=20):
+        # the app's position runs on a clock; this is the browser's own, moving
+        at = 'window.__player ? window.__player.currentTime : 0'
+        end = time.time() + secs
+        first = d.js(at)
+        while time.time() < end:
+            time.sleep(0.5)
+            now = d.js(at)
+            if now > first + 0.4:
+                return
+            first = min(first, now)
+        log = d.js('(window.__audioLog || []).slice(-25)') or []
+        raise Failed(f'{what}: the browser’s player sits at {d.js(at)} s, paused: {d.js("window.__player && window.__player.paused")} (state: {json.dumps(state())[:400]})\n      audio: ' + '\n      audio: '.join(log))
+
     def step(name, f):
         n[0] += 1
         t0 = time.time()
@@ -385,6 +399,7 @@ def main():
         s = wait_for('the app never learned the song’s length', lambda s: s.get('knownDuration'), 15)
         note = f"browser says {(s.get('rawDuration') or 0) / 1000:.0f} s, YouTube {s['knownDuration']} s, the app uses {(s['duration'] or 0) / 1000:.0f} s"
         right_length(s)
+        really_plays('the song without a length')
         wait_for('the next song wasn’t lined up', lambda s: s['queue'] > 1, 30)
         test('seekEnd', '4')
         wait_for(f'the next song didn’t start after one ended ({note})', lambda s: s['id'] != 'XFkzRNyygfk' and s['playing'], 40)
@@ -411,7 +426,23 @@ def main():
         d.js(f"(Object.values(window.__probe).forEach(r => {{ r.el.currentTime = {real} - 3; r.el.play().catch(e => r.play = String(e)); }}), 1)")
         time.sleep(10)
         out = d.js("JSON.stringify(Object.fromEntries(Object.entries(window.__probe).map(([k, r]) => [k, {meta: r.meta, dur: r.dur, now: r.el.duration, ended: r.ended, at: r.el.currentTime, error: r.error, play: r.play}])))")
+        d.js("(Object.values(window.__probe).forEach(r => { r.el.pause(); r.el.removeAttribute('src'); r.el.load(); }), 1)")
         return f'real length {real} s; ' + out
+
+    def skips():
+        # one song after another: each has to really start
+        stuck = []
+        for i in range(5):
+            before = state()['id']
+            tap('Next')
+            s = wait_for('the next song didn’t load', lambda s: s['id'] != before and not s['loading'], 30)
+            try:
+                really_plays(f"skip {i + 1}, “{s['title']}”")
+            except Failed as e:
+                stuck.append(str(e))
+                test('seekEnd', '60')
+        if stuck:
+            raise Failed(f'{len(stuck)} of 5 songs didn’t start\n    ' + '\n    '.join(stuck))
 
     def pause_resume():
         tap('Pause', which=-1)
@@ -516,8 +547,9 @@ def main():
     step('next-song', next_song)
     step('pause-resume', pause_resume)
     step('song-ends', song_ends)
-    step('length-probe', length_probe)
+    step('skips', skips)
     step('song-without-length-ends', bare_song_ends)
+    step('length-probe', length_probe)
     step('lyrics', lyrics)
     step('close-lyrics', close_lyrics)
     step('queue', queue)
@@ -534,6 +566,7 @@ def main():
     try:
         report['state'] = state()
         report['audio'] = d.js('window.__audioSrcs')
+        report['audioLog'] = d.js('window.__audioLog')
         report['console'] = d.js('window.__consoleErrors')
     except Exception as e:
         report['state'] = f'{e}'
