@@ -14,6 +14,7 @@ import base64
 import json
 import os
 import sys
+import threading
 import time
 import traceback
 
@@ -56,7 +57,15 @@ class Safari:
         raise last
 
     def go(self, url):
-        self.d.get(url)
+        # (a simulator that has only just started can be too slow for its first page)
+        for attempt in range(3):
+            try:
+                return self.d.get(url)
+            except Exception as e:
+                print(f'  (opening {url} failed: {type(e).__name__})', flush=True)
+                if attempt == 2:
+                    raise
+                time.sleep(10)
 
     def js(self, expr):
         return self.d.execute_script('return (' + expr + ')')
@@ -539,7 +548,19 @@ def main():
         if not find('~Sign out') and not find('~Account') and len(test('texts')) < 5:
             raise Failed('settings didn’t open')
 
-    step('sign-in', sign_in)
+    # a browser that stops answering would hold this up for good
+    def give_up():
+        print('\nStopped: not done after 25 minutes (the browser may have stopped answering).', flush=True)
+        os._exit(1)
+
+    limit = threading.Timer(25 * 60, give_up)
+    limit.daemon = True
+    limit.start()
+
+    if not step('sign-in', sign_in):
+        print('\nThe app never started, so nothing else was tested. Run it again.')
+        d.close()
+        sys.exit(1)
     step('home', lambda: 'safe area (top right bottom left): ' + d.js("(()=>{const p=document.getElementById('safe-area-probe'); if(!p) return 'no probe'; const c=getComputedStyle(p); return [c.paddingTop,c.paddingRight,c.paddingBottom,c.paddingLeft].join(' ')})()"))
     step('search', search)
     step('play-result', play_result)
