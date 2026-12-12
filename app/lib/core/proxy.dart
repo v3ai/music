@@ -282,7 +282,7 @@ class StreamProxy {
       // sent from where it was asked for
       var skip = 0;
       BytesBuilder? hold;
-      if (fix && pos < _headerSpan) {
+      if (fix && pos <= end && pos < _headerSpan) {
         skip = pos;
         pos = 0;
         hold = BytesBuilder(copy: false);
