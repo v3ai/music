@@ -9,6 +9,8 @@ on:
     branches: [main]
     # (scripts and tests alone don't change the app)
     paths: ['app/**', 'server/**', '!app/tool/**', '!app/test/**']
+  # by hand, to release main again after fixing a release build that failed
+  workflow_dispatch:
 
 permissions:
   contents: write
