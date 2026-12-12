@@ -179,7 +179,20 @@ class Html5AudioPlayer extends JustAudioPlayer {
     _audioElement.addEventListener(
         'stalled',
         (Event event) {
+          // (music app: this only says the download has paused. With audio in hand the
+          // song plays on, and nothing would say it's ready again: the position stood
+          // still under a spinner. Really running out of audio is a 'waiting'.)
+          if (_audioElement.readyState >= 3) return;
           transition(ProcessingStateMessage.buffering);
+        }.toJS);
+    _audioElement.addEventListener(
+        'playing',
+        (Event event) {
+          // (music app: going again after running out, even if the browser can't
+          // promise to play to the end yet)
+          if (_processingState == ProcessingStateMessage.buffering) {
+            transition(ProcessingStateMessage.ready);
+          }
         }.toJS);
     _audioElement.addEventListener(
         'canplaythrough',

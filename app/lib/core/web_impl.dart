@@ -107,6 +107,12 @@ bool webOnPhone() {
   return RegExp('Android|iPhone|iPad|iPod|Mobile').hasMatch(ua) || (ua.contains('Macintosh') && web.window.navigator.maxTouchPoints > 1);
 }
 
+// (Chrome can say it plays HLS too, but reads the plain files right)
+final _hls = web.window.navigator.vendor.startsWith('Apple') &&
+    (web.document.createElement('audio') as web.HTMLAudioElement).canPlayType('application/vnd.apple.mpegurl').isNotEmpty;
+
+bool webPlaysHls() => _hls;
+
 void onVisible(void Function() f) {
   web.document.addEventListener(
     'visibilitychange',

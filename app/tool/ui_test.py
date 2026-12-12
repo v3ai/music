@@ -14,6 +14,7 @@ import base64
 import json
 import os
 import sys
+import threading
 import time
 import traceback
 
@@ -56,7 +57,15 @@ class Safari:
         raise last
 
     def go(self, url):
-        self.d.get(url)
+        # (a simulator that has only just started can be too slow for its first page)
+        for attempt in range(3):
+            try:
+                return self.d.get(url)
+            except Exception as e:
+                print(f'  (opening {url} failed: {type(e).__name__})', flush=True)
+                if attempt == 2:
+                    raise
+                time.sleep(10)
 
     def js(self, expr):
         return self.d.execute_script('return (' + expr + ')')
@@ -225,9 +234,57 @@ class Failed(Exception):
     pass
 
 
+_web = None  # signed in to the music server, outside the browser
+
+
+def server_says(base, song):
+    """Why a song won't play, if it's the server that can't get it."""
+    try:
+        r = _web.open(_request(f'{base}/stream/{song}', headers={'range': 'bytes=0-1'}), timeout=20)
+        return f'the server has it (HTTP {r.status})'
+    except Exception as e:
+        return f'THE SERVER CAN’T GET IT: {e} ' + (e.read(200).decode('utf-8', 'replace') if hasattr(e, 'read') else '')
+
+
+def _request(*a, **k):
+    import urllib.request
+    return urllib.request.Request(*a, **k)
+
+
+def songs_arrive(base, user, password):
+    """Whether the music server can get a song from YouTube at all, and fast enough to
+    play: cloud machines get refused, or their tunnel dies, and then every step that
+    plays something fails for no fault of the app. None if fine, else what's wrong."""
+    import urllib.parse
+    import urllib.request
+    from http.cookiejar import CookieJar
+    global _web
+    web = _web = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(CookieJar()))
+    why = ''
+    for attempt in range(3):
+        if attempt:
+            time.sleep(10)
+        try:
+            web.open(base + '/login', urllib.parse.urlencode({'user': user, 'password': password}).encode(), timeout=20).read()
+            for song in ('XFkzRNyygfk', '1uYWYWPc9HU'):
+                t0 = time.time()
+                got = len(web.open(f'{base}/stream/{song}', timeout=20).read())
+                print(f'  ({song}: {got // 1024} KB in {time.time() - t0:.1f} s)', flush=True)
+            return None
+        except Exception as e:
+            why = f'{type(e).__name__}: {e}'
+            if hasattr(e, 'read'):
+                why += ' ' + e.read(300).decode('utf-8', 'replace')
+            print('  (can’t get a song:', why, ')', flush=True)
+    return why
+
+
 def main():
     kind, base, user, password, out = sys.argv[1:6]
     os.makedirs(out, exist_ok=True)
+    if why := songs_arrive(base, user, password):
+        print(f'::error::This machine can’t get songs from YouTube ({why}), so the app wasn’t tested. Run it again.')
+        sys.exit(1)
     d = Safari(out) if kind == 'safari' else Chrome()
     steps, n = [], [0]
 
@@ -251,16 +308,37 @@ def main():
     def state():
         return test('state')
 
+    refused = {}
+
     def wait_for(what, cond, secs=20):
         end = time.time() + secs
         while time.time() < end:
             s = state()
             if cond(s):
                 return s
+            if s['id'] and s['errors'] and s['id'] not in refused:
+                refused[s['id']] = server_says(base, s['id'])
+                print(f"  ({s['title']}: {refused[s['id']]})", flush=True)
             time.sleep(0.5)
         errs = [e for e in (d.js('(window.__consoleErrors || []).slice(-3)') or []) if e]
         log = d.js('(window.__audioLog || []).slice(-14)') or []
         raise Failed(f'{what} (state: {json.dumps(state())[:400]})' + (f' — page errors: {errs}' if errs else '') + ('\n      audio: ' + '\n      audio: '.join(log) if log else ''))
+
+    def really_plays(what, secs=20):
+        # the app's position runs on a clock; this is the browser's own, moving
+        at = 'window.__player ? window.__player.currentTime : 0'
+        first = d.js(at)
+        end = time.time() + secs  # (from here: a busy machine can take long to answer)
+        while True:
+            time.sleep(0.5)
+            now = d.js(at)
+            if now > first + 0.4:
+                return
+            first = min(first, now)
+            if time.time() > end:
+                break
+        log = d.js('(window.__audioLog || []).slice(-25)') or []
+        raise Failed(f'{what}: the browser’s player sits at {d.js(at)} s, paused: {d.js("window.__player && window.__player.paused")} (state: {json.dumps(state())[:400]})\n      audio: ' + '\n      audio: '.join(log))
 
     def step(name, f):
         n[0] += 1
@@ -340,6 +418,7 @@ def main():
     def play_result():
         m = tap('~Creep', below=150)
         s = wait_for('the song didn’t start', lambda s: s['playing'] and s['position'] > 1500 and 'Creep' in (s['title'] or ''), 30)
+        really_plays(f"“{s['title']}”")
         return f"tapped “{m['text']}”, playing “{s['title']}”"
 
     def open_player():
@@ -357,17 +436,26 @@ def main():
         last = d.js('window.__audioSrcs[window.__audioSrcs.length - 1]') or ''
         if d.js('window.__audioSrcs.length') == srcs or s['id'] not in last:
             raise Failed(f'the title changed to “{s["title"]}” but the audio still plays {last}')
+        really_plays(f"“{s['title']}”")
         return f"“{before['title']}” → “{s['title']}”"
+
+    def right_length(s):
+        # (Safari has taken the part of a song that had arrived for all of it)
+        raw, known = (s.get('rawDuration') or 0) / 1000, s['knownDuration']
+        if known and abs(raw - known) > 2:
+            raise Failed(f'the browser has the song’s length wrong: {raw:.1f} s, it’s {known} s')
 
     def song_ends():
         before = state()
         if before.get('rawDuration') and before.get('knownDuration'):
             print(f"  (length: the browser says {before['rawDuration'] / 1000:.0f} s, YouTube {before['knownDuration']} s, the app uses {before['duration'] / 1000:.0f} s)", flush=True)
+        right_length(before)
         test('seekEnd', '4')
         s = wait_for('the next song didn’t start after one ended', lambda s: s['id'] != before['id'] and s['playing'] and s['position'] > 1000, 40)
         last = d.js('window.__audioSrcs[window.__audioSrcs.length - 1]') or ''
         if s['id'] not in last:
             raise Failed(f'the title changed but the audio plays {last}')
+        really_plays(f"“{s['title']}”, after “{before['title']}” ended")
         return f"“{before['title']}” ended → “{s['title']}”"
 
     def bare_song_ends():
@@ -377,16 +465,20 @@ def main():
         s = wait_for('the song without a length didn’t start', lambda s: s['id'] == 'XFkzRNyygfk' and s['playing'] and s['position'] > 1000, 30)
         s = wait_for('the app never learned the song’s length', lambda s: s.get('knownDuration'), 15)
         note = f"browser says {(s.get('rawDuration') or 0) / 1000:.0f} s, YouTube {s['knownDuration']} s, the app uses {(s['duration'] or 0) / 1000:.0f} s"
+        right_length(s)
+        really_plays('the song without a length')
         wait_for('the next song wasn’t lined up', lambda s: s['queue'] > 1, 30)
         test('seekEnd', '4')
         wait_for(f'the next song didn’t start after one ended ({note})', lambda s: s['id'] != 'XFkzRNyygfk' and s['playing'], 40)
+        really_plays('the song after it')
         return note
 
     def length_probe():
-        # how this browser reads a song's length, as served (MP4 header's lengths zeroed)
-        # and as YouTube sends it (?fix=no), and whether it says when the song has ended
-        d.js("""(window.__probe = {}, ['', '?fix=no'].forEach(q => {
-            const r = window.__probe[q ? 'as YouTube sends it' : 'as served'] = {};
+        # how this browser reads a song's length: as a playlist (what Safari gets), as the
+        # plain file (MP4 header's lengths zeroed) and as YouTube sends it (?fix=no), and
+        # whether it says when the song has ended
+        d.js("""(window.__probe = {}, Object.entries({'playlist': '.m3u8', 'plain file': '', 'as YouTube sends it': '?fix=no'}).forEach(([name, q]) => {
+            const r = window.__probe[name] = {};
             const a = new Audio(); a.muted = true; a.preload = 'auto';
             a.addEventListener('loadedmetadata', () => { r.meta = a.duration; });
             a.addEventListener('durationchange', () => { r.dur = a.duration; });
@@ -402,7 +494,44 @@ def main():
         d.js(f"(Object.values(window.__probe).forEach(r => {{ r.el.currentTime = {real} - 3; r.el.play().catch(e => r.play = String(e)); }}), 1)")
         time.sleep(10)
         out = d.js("JSON.stringify(Object.fromEntries(Object.entries(window.__probe).map(([k, r]) => [k, {meta: r.meta, dur: r.dur, now: r.el.duration, ended: r.ended, at: r.el.currentTime, error: r.error, play: r.play}])))")
+        d.js("(Object.values(window.__probe).forEach(r => { r.el.pause(); r.el.removeAttribute('src'); r.el.load(); }), 1)")
         return f'real length {real} s; ' + out
+
+    def keeps_time():
+        # left to play a while: the app has to show where the song really is (Safari
+        # pausing its download used to leave the app on a spinner while the song went on)
+        really_plays('before that')
+        d.js("window.__player.dispatchEvent(new Event('stalled'))")  # (it may not happen by itself)
+        apart = []
+        start = d.js('window.__player.currentTime')
+        for _ in range(10):
+            time.sleep(2)
+            real, shown, loading = d.js("""(() => { const s = JSON.parse(window.musicTest('state', ''));
+                return [window.__player.currentTime, s.position / 1000, s.loading]; })()""")
+            apart.append(abs(real - shown))
+            if apart[-1] < 2 and not loading:
+                continue
+            if len(apart) > 1 and apart[-2] >= 2:
+                log = d.js('(window.__audioLog || []).slice(-12)') or []
+                raise Failed(f'the app shows {shown:.1f} s (loading: {loading}) while the song is at {real:.1f} s\n      audio: ' + '\n      audio: '.join(log))
+        if real < start + 10:
+            raise Failed(f'the song only got from {start:.1f} to {real:.1f} s in 20 s')
+        return f'{real - start:.0f} s played, at most {max(apart):.1f} s apart'
+
+    def skips():
+        # one song after another: each has to really start
+        stuck = []
+        for i in range(5):
+            before = state()['id']
+            tap('Next')
+            s = wait_for('the next song didn’t load', lambda s: s['id'] != before and not s['loading'], 30)
+            try:
+                really_plays(f"skip {i + 1}, “{s['title']}”")
+            except Failed as e:
+                stuck.append(str(e))
+                test('seekEnd', '60')
+        if stuck:
+            raise Failed(f'{len(stuck)} of 5 songs didn’t start\n    ' + '\n    '.join(stuck))
 
     def pause_resume():
         tap('Pause', which=-1)
@@ -410,6 +539,7 @@ def main():
         time.sleep(0.8)  # (two quick taps on one spot read as a double tap)
         tap('Play', which=-1)
         wait_for('play didn’t resume', lambda s: s['playing'], 10)
+        really_plays('after pause and play')
 
     def lyrics():
         tap('Lyrics')
@@ -499,7 +629,19 @@ def main():
         if not find('~Sign out') and not find('~Account') and len(test('texts')) < 5:
             raise Failed('settings didn’t open')
 
-    step('sign-in', sign_in)
+    # a browser that stops answering would hold this up for good
+    def give_up():
+        print('\nStopped: not done after 25 minutes (the browser may have stopped answering).', flush=True)
+        os._exit(1)
+
+    limit = threading.Timer(25 * 60, give_up)
+    limit.daemon = True
+    limit.start()
+
+    if not step('sign-in', sign_in):
+        print('\nThe app never started, so nothing else was tested. Run it again.')
+        d.close()
+        sys.exit(1)
     step('home', lambda: 'safe area (top right bottom left): ' + d.js("(()=>{const p=document.getElementById('safe-area-probe'); if(!p) return 'no probe'; const c=getComputedStyle(p); return [c.paddingTop,c.paddingRight,c.paddingBottom,c.paddingLeft].join(' ')})()"))
     step('search', search)
     step('play-result', play_result)
@@ -507,8 +649,10 @@ def main():
     step('next-song', next_song)
     step('pause-resume', pause_resume)
     step('song-ends', song_ends)
-    step('length-probe', length_probe)
+    step('keeps-time', keeps_time)
+    step('skips', skips)
     step('song-without-length-ends', bare_song_ends)
+    step('length-probe', length_probe)
     step('lyrics', lyrics)
     step('close-lyrics', close_lyrics)
     step('queue', queue)
@@ -525,6 +669,7 @@ def main():
     try:
         report['state'] = state()
         report['audio'] = d.js('window.__audioSrcs')
+        report['audioLog'] = d.js('window.__audioLog')
         report['console'] = d.js('window.__consoleErrors')
     except Exception as e:
         report['state'] = f'{e}'
