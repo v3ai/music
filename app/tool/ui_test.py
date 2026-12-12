@@ -304,14 +304,16 @@ def main():
     def really_plays(what, secs=20):
         # the app's position runs on a clock; this is the browser's own, moving
         at = 'window.__player ? window.__player.currentTime : 0'
-        end = time.time() + secs
         first = d.js(at)
-        while time.time() < end:
+        end = time.time() + secs  # (from here: a busy machine can take long to answer)
+        while True:
             time.sleep(0.5)
             now = d.js(at)
             if now > first + 0.4:
                 return
             first = min(first, now)
+            if time.time() > end:
+                break
         log = d.js('(window.__audioLog || []).slice(-25)') or []
         raise Failed(f'{what}: the browser’s player sits at {d.js(at)} s, paused: {d.js("window.__player && window.__player.paused")} (state: {json.dumps(state())[:400]})\n      audio: ' + '\n      audio: '.join(log))
 
@@ -472,6 +474,23 @@ def main():
         d.js("(Object.values(window.__probe).forEach(r => { r.el.pause(); r.el.removeAttribute('src'); r.el.load(); }), 1)")
         return f'real length {real} s; ' + out
 
+    def keeps_time():
+        # left to play a while: the app has to show where the song really is (Safari
+        # pausing its download used to leave the app on a spinner while the song went on)
+        d.js("window.__player.dispatchEvent(new Event('stalled'))")  # (it may not happen by itself)
+        apart = []
+        for _ in range(10):
+            time.sleep(2)
+            real, shown, loading = d.js("""(() => { const s = JSON.parse(window.musicTest('state', ''));
+                return [window.__player.currentTime, s.position / 1000, s.loading]; })()""")
+            apart.append(abs(real - shown))
+            if apart[-1] < 2 and not loading:
+                continue
+            if len(apart) > 1 and apart[-2] >= 2:
+                log = d.js('(window.__audioLog || []).slice(-12)') or []
+                raise Failed(f'the app shows {shown:.1f} s (loading: {loading}) while the song is at {real:.1f} s\n      audio: ' + '\n      audio: '.join(log))
+        return f'at most {max(apart):.1f} s apart'
+
     def skips():
         # one song after another: each has to really start
         stuck = []
@@ -603,6 +622,7 @@ def main():
     step('next-song', next_song)
     step('pause-resume', pause_resume)
     step('song-ends', song_ends)
+    step('keeps-time', keeps_time)
     step('skips', skips)
     step('song-without-length-ends', bare_song_ends)
     step('length-probe', length_probe)
