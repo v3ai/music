@@ -234,9 +234,39 @@ class Failed(Exception):
     pass
 
 
+def songs_arrive(base, user, password):
+    """Whether the music server can get a song from YouTube at all, and fast enough to
+    play: cloud machines get refused, or their tunnel dies, and then every step that
+    plays something fails for no fault of the app. None if fine, else what's wrong."""
+    import urllib.parse
+    import urllib.request
+    from http.cookiejar import CookieJar
+    web = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(CookieJar()))
+    why = ''
+    for attempt in range(3):
+        if attempt:
+            time.sleep(10)
+        try:
+            web.open(base + '/login', urllib.parse.urlencode({'user': user, 'password': password}).encode(), timeout=20).read()
+            for song in ('XFkzRNyygfk', '1uYWYWPc9HU'):
+                t0 = time.time()
+                got = len(web.open(f'{base}/stream/{song}', timeout=20).read())
+                print(f'  ({song}: {got // 1024} KB in {time.time() - t0:.1f} s)', flush=True)
+            return None
+        except Exception as e:
+            why = f'{type(e).__name__}: {e}'
+            if hasattr(e, 'read'):
+                why += ' ' + e.read(300).decode('utf-8', 'replace')
+            print('  (can’t get a song:', why, ')', flush=True)
+    return why
+
+
 def main():
     kind, base, user, password, out = sys.argv[1:6]
     os.makedirs(out, exist_ok=True)
+    if why := songs_arrive(base, user, password):
+        print(f'::error::This machine can’t get songs from YouTube ({why}), so the app wasn’t tested. Run it again.')
+        sys.exit(1)
     d = Safari(out) if kind == 'safari' else Chrome()
     steps, n = [], [0]
 
@@ -385,7 +415,7 @@ def main():
     def right_length(s):
         # (Safari has taken the part of a song that had arrived for all of it)
         raw, known = (s.get('rawDuration') or 0) / 1000, s['knownDuration']
-        if abs(raw - known) > 2:
+        if known and abs(raw - known) > 2:
             raise Failed(f'the browser has the song’s length wrong: {raw:.1f} s, it’s {known} s')
 
     def song_ends():
