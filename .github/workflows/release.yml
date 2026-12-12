@@ -93,6 +93,31 @@ jobs:
     defaults: { run: { working-directory: app } }
     steps:
       - uses: actions/checkout@v4
+      # flutter-action unpacks Flutter with unzip, which the Windows runner's Git Bash no
+      # longer has (fails with "unzip: command not found" whenever its cache misses):
+      # stand in with Windows' own tar, which reads zip files.
+      - name: unzip for flutter-action
+        shell: bash
+        working-directory: .
+        run: |
+          command -v unzip && exit 0
+          mkdir -p "$RUNNER_TEMP/bin"
+          cat > "$RUNNER_TEMP/bin/unzip" <<'EOF'
+          #!/bin/sh
+          # just enough of unzip for flutter-action: unzip -q -o ARCHIVE -d DIR
+          dir=.
+          while [ $# -gt 0 ]; do
+            case "$1" in
+              -d) dir=$2; shift 2 ;;
+              -*) shift ;;
+              *) zip=$1; shift ;;
+            esac
+          done
+          mkdir -p "$dir"
+          exec /c/Windows/System32/tar.exe -xf "$zip" -C "$dir"
+          EOF
+          chmod +x "$RUNNER_TEMP/bin/unzip"
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
       - uses: subosito/flutter-action@v2
         with: { channel: stable, cache: true }
       - run: flutter build windows --release $(sh ../.github/version-args.sh)
