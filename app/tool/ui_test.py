@@ -234,6 +234,23 @@ class Failed(Exception):
     pass
 
 
+_web = None  # signed in to the music server, outside the browser
+
+
+def server_says(base, song):
+    """Why a song won't play, if it's the server that can't get it."""
+    try:
+        r = _web.open(_request(f'{base}/stream/{song}', headers={'range': 'bytes=0-1'}), timeout=20)
+        return f'the server has it (HTTP {r.status})'
+    except Exception as e:
+        return f'THE SERVER CAN’T GET IT: {e} ' + (e.read(200).decode('utf-8', 'replace') if hasattr(e, 'read') else '')
+
+
+def _request(*a, **k):
+    import urllib.request
+    return urllib.request.Request(*a, **k)
+
+
 def songs_arrive(base, user, password):
     """Whether the music server can get a song from YouTube at all, and fast enough to
     play: cloud machines get refused, or their tunnel dies, and then every step that
@@ -241,7 +258,8 @@ def songs_arrive(base, user, password):
     import urllib.parse
     import urllib.request
     from http.cookiejar import CookieJar
-    web = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(CookieJar()))
+    global _web
+    web = _web = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(CookieJar()))
     why = ''
     for attempt in range(3):
         if attempt:
@@ -290,12 +308,17 @@ def main():
     def state():
         return test('state')
 
+    refused = {}
+
     def wait_for(what, cond, secs=20):
         end = time.time() + secs
         while time.time() < end:
             s = state()
             if cond(s):
                 return s
+            if s['id'] and s['errors'] and s['id'] not in refused:
+                refused[s['id']] = server_says(base, s['id'])
+                print(f"  ({s['title']}: {refused[s['id']]})", flush=True)
             time.sleep(0.5)
         errs = [e for e in (d.js('(window.__consoleErrors || []).slice(-3)') or []) if e]
         log = d.js('(window.__audioLog || []).slice(-14)') or []
@@ -477,8 +500,10 @@ def main():
     def keeps_time():
         # left to play a while: the app has to show where the song really is (Safari
         # pausing its download used to leave the app on a spinner while the song went on)
+        really_plays('before that')
         d.js("window.__player.dispatchEvent(new Event('stalled'))")  # (it may not happen by itself)
         apart = []
+        start = d.js('window.__player.currentTime')
         for _ in range(10):
             time.sleep(2)
             real, shown, loading = d.js("""(() => { const s = JSON.parse(window.musicTest('state', ''));
@@ -489,7 +514,9 @@ def main():
             if len(apart) > 1 and apart[-2] >= 2:
                 log = d.js('(window.__audioLog || []).slice(-12)') or []
                 raise Failed(f'the app shows {shown:.1f} s (loading: {loading}) while the song is at {real:.1f} s\n      audio: ' + '\n      audio: '.join(log))
-        return f'at most {max(apart):.1f} s apart'
+        if real < start + 10:
+            raise Failed(f'the song only got from {start:.1f} to {real:.1f} s in 20 s')
+        return f'{real - start:.0f} s played, at most {max(apart):.1f} s apart'
 
     def skips():
         # one song after another: each has to really start
