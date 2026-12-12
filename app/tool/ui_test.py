@@ -393,6 +393,7 @@ def main():
     def play_result():
         m = tap('~Creep', below=150)
         s = wait_for('the song didn’t start', lambda s: s['playing'] and s['position'] > 1500 and 'Creep' in (s['title'] or ''), 30)
+        really_plays(f"“{s['title']}”")
         return f"tapped “{m['text']}”, playing “{s['title']}”"
 
     def open_player():
@@ -410,6 +411,7 @@ def main():
         last = d.js('window.__audioSrcs[window.__audioSrcs.length - 1]') or ''
         if d.js('window.__audioSrcs.length') == srcs or s['id'] not in last:
             raise Failed(f'the title changed to “{s["title"]}” but the audio still plays {last}')
+        really_plays(f"“{s['title']}”")
         return f"“{before['title']}” → “{s['title']}”"
 
     def right_length(s):
@@ -428,6 +430,7 @@ def main():
         last = d.js('window.__audioSrcs[window.__audioSrcs.length - 1]') or ''
         if s['id'] not in last:
             raise Failed(f'the title changed but the audio plays {last}')
+        really_plays(f"“{s['title']}”, after “{before['title']}” ended")
         return f"“{before['title']}” ended → “{s['title']}”"
 
     def bare_song_ends():
@@ -442,6 +445,7 @@ def main():
         wait_for('the next song wasn’t lined up', lambda s: s['queue'] > 1, 30)
         test('seekEnd', '4')
         wait_for(f'the next song didn’t start after one ended ({note})', lambda s: s['id'] != 'XFkzRNyygfk' and s['playing'], 40)
+        really_plays('the song after it')
         return note
 
     def length_probe():
@@ -489,6 +493,7 @@ def main():
         time.sleep(0.8)  # (two quick taps on one spot read as a double tap)
         tap('Play', which=-1)
         wait_for('play didn’t resume', lambda s: s['playing'], 10)
+        really_plays('after pause and play')
 
     def lyrics():
         tap('Lyrics')

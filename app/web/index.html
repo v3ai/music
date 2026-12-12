@@ -40,6 +40,9 @@
           window.__audioSrcs.push(String(v));
           // (the app's own player; the test's have relative addresses)
           if (/^http/.test(String(v))) window.__player = this;
+          // Safari plays sound only after a real touch, and a test's taps don't count:
+          // without this every song is refused, while the app thinks it's playing
+          this.muted = true;
           if (!this.__watched) {
             this.__watched = true;
             this.addEventListener('error', function () {
