@@ -11,6 +11,7 @@ import 'env.dart';
 import 'images.dart';
 import 'library.dart';
 import 'proxy.dart';
+import 'similar.dart';
 import 'streams.dart';
 
 enum Repeat { off, all, one }
@@ -182,6 +183,8 @@ class Player extends ChangeNotifier {
   Future<void> playList(List<Track> tracks, {int start = 0, bool? shuffled, String? context, String? route}) async {
     if (tracks.isEmpty) return;
     lib.remember(tracks);
+    _queueSeq++;
+    _extending = null; // (similar songs on their way are for the old queue)
     queue = List.of(tracks);
     index = start.clamp(0, queue.length - 1);
     autoIds.clear();
@@ -201,10 +204,10 @@ class Player extends ChangeNotifier {
     await _load();
   }
 
-  /// Play one song, then keep going with similar songs.
+  /// Play one song, then (with autoplay on) keep going with similar songs.
   Future<void> playTrack(Track t, {String? context, String? route}) async {
     await playList([t], context: context, route: route);
-    _extend(force: true);
+    if (autoplay) _extend(force: true);
   }
 
   Future<void> startRadio(Track t) async {
@@ -464,7 +467,9 @@ class Player extends ChangeNotifier {
       return _load();
     }
     if (autoplay) {
+      final seq = _queueSeq;
       final added = await _extend(force: true);
+      if (seq != _queueSeq) return; // something else was played meanwhile
       if (added > 0) {
         index++;
         return _load();
@@ -574,6 +579,7 @@ class Player extends ChangeNotifier {
 
   /// Append similar songs (YouTube Music radio) when the queue is about to run out.
   Future<int>? _extending;
+  int _queueSeq = 0; // goes up when a new queue replaces the old one
   String? _extendError;
 
   /// Adds similar songs to the end of the queue. One already on its way is waited
@@ -581,15 +587,24 @@ class Player extends ChangeNotifier {
   Future<int> _extend({bool force = false}) {
     final seed = current;
     if (seed == null || (!force && !autoplay)) return Future.value(0);
-    return _extending ??= () async {
+    if (_extending case final f?) return f;
+    final seq = _queueSeq;
+    return _extending = () async {
       try {
         for (var attempt = 0;; attempt++) {
           try {
             final radio = await ytm.radio(seed.id);
             _extendError = null;
-            final have = queue.map((t) => t.id).toSet();
-            final add = radio.where((t) => !have.contains(t.id) && !isBlocked(t)).take(25).toList();
-            if (current != seed && !force) return 0;
+            if (seq != _queueSeq || (current != seed && !force)) return 0;
+            final lately = DateTime.now().subtract(const Duration(hours: 3)).millisecondsSinceEpoch;
+            final add = similarSongs(
+              seed: seed,
+              radio: radio.where((t) => !isBlocked(t)).toList(),
+              queue: queue,
+              liked: lib.likedTracks,
+              played: lib.recentTracks(100),
+              justPlayed: {for (final (id, at) in lib.history) if (at > lately) id},
+            );
             queue.addAll(add);
             autoIds.addAll(add.map((t) => t.id));
             lib.remember(add);
@@ -599,12 +614,12 @@ class Player extends ChangeNotifier {
             return add.length;
           } catch (e) {
             _extendError = '$e'.split('\n').first;
-            if (attempt >= 2) return 0;
+            if (attempt >= 2 || seq != _queueSeq) return 0;
             await Future.delayed(Duration(seconds: attempt == 0 ? 2 : 6));
           }
         }
       } finally {
-        _extending = null;
+        if (seq == _queueSeq) _extending = null;
       }
     }();
   }

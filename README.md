@@ -12,7 +12,7 @@ It looks and works like a normal streaming app: home feed, search, albums, artis
 - **Album art everywhere.** Music videos show the cover of the album their song is on.
 - **Downloads** are stored inside the app, so they play with no connection.
 - **Your library** (likes, playlists, saved albums and artists) lives on your device.
-- **Autoplay** keeps playing similar songs when your queue ends.
+- **Autoplay** keeps playing similar songs when your queue ends, or after a song you searched for, leaning towards artists you like.
 - **Share playlists** as a link (the songs are packed into it, nothing is uploaded) or a `.json` file, and **import** them, or any YouTube / YouTube Music playlist link.
 - **Back up and restore** your library to a file (Settings → Your library).
 - **Sleep timer**, **reshuffle** what's up next, and **artists you don't want to hear** kept out of autoplay and radio.
