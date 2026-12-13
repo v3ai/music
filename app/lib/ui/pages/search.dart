@@ -242,9 +242,10 @@ class _SearchPageState extends State<SearchPage> {
       if (r.playlists.isNotEmpty) 'Playlists',
       if (r.videos.isNotEmpty) 'Videos',
     ];
-    void playSongs(int i) {
+    // then similar songs: the other results only have the words searched for in common
+    void playSong(Track t) {
       App.lib.addSearch(_q);
-      App.player.playList(r.songs, start: i, context: '“$_q” in Search', route: 'search');
+      App.player.playTrack(t, context: '“$_q” in Search', route: 'search');
     }
 
     final chips = SizedBox(
@@ -267,7 +268,7 @@ class _SearchPageState extends State<SearchPage> {
       child: Column(
         children: [
           for (var i = 0; i < songs.length && i < max; i++)
-            TrackTile(track: songs[i], onPlay: () => playSongs(r.songs.indexOf(songs[i]).clamp(0, 1 << 30)), showAlbum: wide),
+            TrackTile(track: songs[i], onPlay: () => playSong(songs[i]), showAlbum: wide),
         ],
       ),
     );
@@ -343,7 +344,7 @@ class _SearchPageState extends State<SearchPage> {
                             padding: const EdgeInsets.fromLTRB(0, 8, 0, 10),
                             onMore: r.songs.length > 4 ? () => setState(() => _filter = 'Songs') : null,
                           ),
-                          for (var i = 0; i < r.songs.length && i < 4; i++) TrackTile(track: r.songs[i], onPlay: () => playSongs(i)),
+                          for (var i = 0; i < r.songs.length && i < 4; i++) TrackTile(track: r.songs[i], onPlay: () => playSong(r.songs[i])),
                         ],
                       ),
                     ),
